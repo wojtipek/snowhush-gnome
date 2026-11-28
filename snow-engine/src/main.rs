@@ -185,7 +185,7 @@ fn run(standalone: bool, size: (i32, i32)) -> Result<(), String> {
     };
     if standalone {
         let area = Area { x: 0, y: 0, width: size.0, height: size.1 };
-        let monitor = Monitor { index: 0, area, bounds: area, scale: 1.0 };
+        let monitor = Monitor { index: 0, area, bounds: area, scale: 1.0, shelf: 0 };
         app.apply(Command::Monitors(vec![monitor]));
     }
     log!("gotowy{}", if standalone { " (tryb samodzielny)" } else { "" });

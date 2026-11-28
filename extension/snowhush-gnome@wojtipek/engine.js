@@ -16,6 +16,13 @@ function log(message) {
     console.log(`snowhush-gnome: ${message}`);
 }
 
+export function groundArea(index) {
+    const area = Main.layoutManager.getWorkAreaForMonitor(index);
+    const monitor = Main.layoutManager.monitors[index];
+    const bottom = Math.max(monitor.y + monitor.height, area.y + area.height);
+    return {x: area.x, y: area.y, width: area.width, height: bottom - area.y, shelf: bottom - area.y - area.height};
+}
+
 export class Engine {
     constructor(binaryPath, onStarted) {
         this._binaryPath = binaryPath;
@@ -344,7 +351,7 @@ export class Engine {
         const index = picture ?? this._overlays.get(window);
         if (index === undefined || index < 0 || index >= Main.layoutManager.monitors.length)
             return false;
-        const area = picture === undefined ? Main.layoutManager.getWorkAreaForMonitor(index) : Main.layoutManager.monitors[index];
+        const area = picture === undefined ? groundArea(index) : Main.layoutManager.monitors[index];
         const frame = window.get_frame_rect();
         if (frame.x === area.x && frame.y === area.y && frame.width === area.width && frame.height === area.height)
             return false;

@@ -39,6 +39,7 @@ pub struct Monitor {
     pub area: Area,
     pub bounds: Area,
     pub scale: f32,
+    pub shelf: i32,
 }
 
 pub fn walls(monitor: &Monitor, all: &[Monitor]) -> (bool, bool) {
@@ -65,15 +66,18 @@ mod cover_tests {
         let area = Area { x: 0, y: 32, width: 1920, height: 1048 };
         let mut desktop = Desktop::new();
         desktop.windows = vec![window(1, 0, 32, 1920, 1048)];
-        assert!(desktop.top_covers(&area));
+        assert!(desktop.top_covers(&area, 0));
         desktop.windows = vec![window(2, 100, 100, 400, 300), window(1, 0, 32, 1920, 1048)];
-        assert!(!desktop.top_covers(&area), "okno nad zmaksymalizowanym ma śnieg na krawędzi");
+        assert!(!desktop.top_covers(&area, 0), "okno nad zmaksymalizowanym ma śnieg na krawędzi");
         desktop.windows = vec![window(3, 2000, 0, 800, 600), window(1, 0, 32, 1920, 1048)];
-        assert!(desktop.top_covers(&area), "okno na innym monitorze nie przeszkadza");
+        assert!(desktop.top_covers(&area, 0), "okno na innym monitorze nie przeszkadza");
         desktop.windows = vec![window(1, 0, 32, 1900, 1048)];
-        assert!(!desktop.top_covers(&area));
+        assert!(!desktop.top_covers(&area, 0));
         desktop.windows = vec![];
-        assert!(!desktop.top_covers(&area));
+        assert!(!desktop.top_covers(&area, 0));
+        desktop.windows = vec![window(1, 0, 32, 1920, 984)];
+        assert!(!desktop.top_covers(&area, 0));
+        assert!(desktop.top_covers(&area, 64), "zmaksymalizowane okno nad stałym dokiem zakrywa śnieg, resztę zasłania dok");
     }
 }
 
@@ -83,7 +87,7 @@ mod walls_tests {
 
     fn monitor(index: usize, x: i32, width: i32, dock_left: i32) -> Monitor {
         let bounds = Area { x, y: 0, width, height: 1080 };
-        Monitor { index, area: Area { x: x + dock_left, y: 32, width: width - dock_left, height: 1048 }, bounds, scale: 1.0 }
+        Monitor { index, area: Area { x: x + dock_left, y: 32, width: width - dock_left, height: 1048 }, bounds, scale: 1.0, shelf: 0 }
     }
 
     #[test]
@@ -294,11 +298,11 @@ impl Desktop {
         self.paused || self.all_covered || self.fullscreen.contains(&monitor)
     }
 
-    pub fn top_covers(&self, area: &Area) -> bool {
+    pub fn top_covers(&self, area: &Area, shelf: i32) -> bool {
         let top = self.windows.iter().find(|w| {
             w.x < area.x + area.width && w.x + w.width > area.x && w.y < area.y + area.height && w.y + w.height > area.y
         });
-        top.is_some_and(|w| w.x <= area.x && w.y <= area.y && w.x + w.width >= area.x + area.width && w.y + w.height >= area.y + area.height)
+        top.is_some_and(|w| w.x <= area.x && w.y <= area.y && w.x + w.width >= area.x + area.width && w.y + w.height >= area.y + area.height - shelf.max(0))
     }
 
     pub fn exists(&self, id: u64) -> bool {

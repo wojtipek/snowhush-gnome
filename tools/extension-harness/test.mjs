@@ -113,7 +113,7 @@ assert.deepEqual(globalThis.spawned[0], ['/ext/bin/snowhush-engine'], 'silnik ur
 assert.equal(started, 1);
 scout.start();
 let lines = sent();
-assert.ok(lines.includes('monitors 0:0,32,1920,1048,1.250,0,0,1920,1080 1:1920,0,2560,1440,1.000,1920,0,2560,1440'), `monitory: ${lines}`);
+assert.ok(lines.includes('monitors 0:0,32,1920,1048,1.250,0,0,1920,1080,0 1:1920,0,2560,1440,1.000,1920,0,2560,1440,0'), `monitory: ${lines}`);
 assert.ok(lines.includes('covered 0'), 'nic nie zasłania');
 assert.ok(lines.includes('power normal'));
 assert.ok(lines.includes('elsewhere 4'), `okno na innym obszarze: ${lines}`);
@@ -225,7 +225,13 @@ engine.setBehindWindows(false);
 
 Main.layoutManager.getWorkAreaForMonitor = i => ({x: 1920, y: 40, width: 2500, height: 1400});
 display.emit('workareas-changed');
-assert.deepEqual(overlay.moves.at(-1), [1920, 40, 2500, 1400]);
+assert.deepEqual(overlay.moves.at(-1), [1920, 40, 2500, 1400], 'obszar sięga dołu monitora');
+const {groundArea} = await import(`${EXT}/engine.js`);
+assert.deepEqual(groundArea(1), {x: 1920, y: 40, width: 2500, height: 1400, shelf: 0});
+const realWorkArea = Main.layoutManager.getWorkAreaForMonitor;
+Main.layoutManager.getWorkAreaForMonitor = i => ({x: 0, y: 32, width: 1920, height: 984});
+assert.deepEqual(groundArea(0), {x: 0, y: 32, width: 1920, height: 1048, shelf: 64}, 'pas stałego doku u dołu');
+Main.layoutManager.getWorkAreaForMonitor = realWorkArea;
 
 overlay.rect = {x: 1920, y: 0, width: 2500, height: 1400};
 const movesBefore = overlay.moves.length;

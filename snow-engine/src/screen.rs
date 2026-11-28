@@ -208,7 +208,7 @@ impl Screen {
         if self.surface.is_null() {
             return Err("brak powierzchni rysowania".into());
         }
-        let hidden =settings.rest_when_hidden && !settings.over_windows && desktop.top_covers(&self.monitor.area);
+        let hidden =settings.rest_when_hidden && !settings.over_windows && desktop.top_covers(&self.monitor.area, self.monitor.shelf);
         if hidden != self.hidden {
             crate::log!("monitor {}: {}", self.monitor.index, if hidden { "śnieg zasłonięty oknem" } else { "śnieg znów widoczny" });
             self.hidden = hidden;

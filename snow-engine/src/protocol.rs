@@ -177,12 +177,13 @@ fn numbers(text: &str) -> Option<Vec<f64>> {
 fn parse_monitor(entry: &str) -> Option<Monitor> {
     let (index, values) = entry.split_once(':')?;
     let v = numbers(values)?;
-    if !(v.len() == 5 || v.len() == 9) || v[2] <= 0.0 || v[3] <= 0.0 {
+    if !(v.len() == 5 || v.len() == 9 || v.len() == 10) || v[2] <= 0.0 || v[3] <= 0.0 {
         return None;
     }
     let area = Area { x: v[0] as i32, y: v[1] as i32, width: v[2] as i32, height: v[3] as i32 };
-    let bounds = if v.len() == 9 { Area { x: v[5] as i32, y: v[6] as i32, width: v[7] as i32, height: v[8] as i32 } } else { area };
-    Some(Monitor { index: index.parse().ok()?, area, bounds, scale: v[4].clamp(0.5, 4.0) as f32 })
+    let bounds = if v.len() >= 9 { Area { x: v[5] as i32, y: v[6] as i32, width: v[7] as i32, height: v[8] as i32 } } else { area };
+    let shelf = v.get(9).map_or(0, |&shelf| shelf.max(0.0) as i32);
+    Some(Monitor { index: index.parse().ok()?, area, bounds, scale: v[4].clamp(0.5, 4.0) as f32, shelf })
 }
 
 fn parse_window(entry: &str) -> Option<Window> {
@@ -206,7 +207,8 @@ mod tests {
                 index: 0,
                 area: Area { x: 0, y: 32, width: 1920, height: 1048 },
                 bounds: Area { x: 0, y: 32, width: 1920, height: 1048 },
-                scale: 1.25
+                scale: 1.25,
+                shelf: 0
             }])
         );
         assert_eq!(
@@ -219,7 +221,18 @@ mod tests {
                 index: 0,
                 area: Area { x: 0, y: 32, width: 1920, height: 1048 },
                 bounds: Area { x: 0, y: 0, width: 1920, height: 1080 },
-                scale: 1.0
+                scale: 1.0,
+                shelf: 0
+            }])
+        );
+        assert_eq!(
+            parse("monitors 0:0,32,1920,1048,1,0,0,1920,1080,64").unwrap(),
+            Command::Monitors(vec![Monitor {
+                index: 0,
+                area: Area { x: 0, y: 32, width: 1920, height: 1048 },
+                bounds: Area { x: 0, y: 0, width: 1920, height: 1080 },
+                scale: 1.0,
+                shelf: 64
             }])
         );
         assert_eq!(parse("clear 0").unwrap(), Command::ClearSnow(false));

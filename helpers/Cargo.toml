@@ -1,0 +1,33 @@
+[package]
+name = "snowhush-helper"
+version = "0.1.0"
+edition = "2024"
+license = "PolyForm-Noncommercial-1.0.0"
+publish = false
+description = "Pomocnik silnika: głębia tapety, czcionki i sieć do bitew na śnieżki"
+
+[[bin]]
+name = "snowhush-helper"
+path = "src/main.rs"
+
+[dependencies]
+snowhush-core = { path = "../snow-core" }
+snowhush-depth = { path = "../depth" }
+snowhush-net = { path = "../net" }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+ab_glyph = "0.2"
+serde_json = "1"
+
+[workspace]
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev.package.gemm-f16]
+opt-level = 3
+
+[profile.release.package.gemm-f16]
+opt-level = 3

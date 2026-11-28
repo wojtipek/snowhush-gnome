@@ -33,7 +33,8 @@ Otwórz **Szybkie ustawienia** (prawy górny róg, tam gdzie Wi-Fi i Bluetooth)
 
 - **Śnieg**, **Jesienne liście**, **Deszcz** albo **Kwiaty wiśni**: co pada. Przy zmianie podmuch zwiewa to, co leży, a potem z góry zaczyna padać nowe. Kafelek zmienia wtedy nazwę i ikonę. Deszcz rozpryskuje się na oknach i spływa kroplami po ich szybach
 - **Mieszane**: dwie pogody naraz, na przykład śnieg z deszczem. Po włączeniu zaznacza się dwie, a zaznaczenie trzeciej odznacza tę wybraną najdawniej
-- **Gromadzenie**: gdzie śnieg osiada: **Na dole ekranu** i **Na oknach** (każde z osobna można wyłączyć; deszcz i tak rozpryskuje się na dole). Zwinięta pozycja pokazuje małe ikonki miejsc, w których śnieg osiada, albo napis *Wszędzie* / *Wyłączone*
+- **Gromadzenie**: gdzie śnieg osiada: **Na dole ekranu**, **Na oknach** i **Na tapecie** (śnieg leży na zboczach gór, dachach i gałęziach widocznych na zdjęciu tapety; każde z osobna można wyłączyć; deszcz i tak rozpryskuje się na dole). Zwinięta pozycja pokazuje małe ikonki miejsc, w których śnieg osiada, albo napis *Wszędzie* / *Wyłączone*
+- **Bitwa na śnieżki** (przy włączonej **Głębi tapety**): po tapecie chodzą bałwany. Kliknięcie bałwana rzuca w niego śnieżką. **Zaproś znajomych** kopiuje link do schowka; znajomy kopiuje go u siebie i wybiera **Dołącz ze schowka**
 - **Intensywność**: suwak od 0 do 100%
 - **Zdmuchnij śnieg** (albo **Zdmuchnij liście** czy **Zdmuchnij płatki**; przy deszczu tej pozycji nie ma): podmuch wiatru zwiewa cały śnieg, także z okien na innych obszarach roboczych
 - **Opcje**: otwiera okno ustawień
@@ -46,6 +47,8 @@ W oknie ustawień (dostępnym też przy rozszerzeniu w aplikacji *Rozszerzenia
 - **Ostrzejszy obraz**: rysowanie w pełnej rozdzielczości ekranu zamiast w skali GNOME (więcej pracy dla karty graficznej)
 - **Widoczność opadów**: suwak od 10 do 100%, przy mniejszych wartościach to, co spada, jest bardziej przezroczyste
 - **Halloween**: z zasp wstają duchy ze śniegu, w śniegu świecą dynie, a kursor niesie świeczkę. Do wyboru: od 30 października do 1 listopada (domyślnie), zawsze albo wyłączone. Działa tylko przy śniegu
+- **Nowy Rok**: w śniegu stoi ubrana choinka z prezentami, lecą fajerwerki, a o północy lampki odliczają ostatnie 10 sekund. Do wyboru: od 20 grudnia do 8 stycznia (domyślnie), zawsze albo wyłączone. Działa tylko przy śniegu
+- **Głębia tapety**: program szacuje, co na zdjęciu tapety jest blisko, a co daleko (raz na tapetę, kilka do kilkunastu sekund), płatki wpadają w głąb obrazu, a po tapecie chodzą bałwany do bitwy (domyślnie włączone)
 - **Wolniej po 5 min bezczynności**: po pięciu minutach bez ruchu myszą i klawiaturą śnieg zwalnia do 10 klatek na sekundę i przyspiesza, gdy wrócisz
 - **Pauza, gdy okno zasłania śnieg**: przy wyłączonych **Płatkach nad oknami** (albo włączonym **Za oknami**) śnieg staje, gdy okno zasłania cały ekran
 - **Wolniej na baterii**: mniej klatek na sekundę bez zasilacza (15 przy spokojnym padaniu, najwyżej 30)

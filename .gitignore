@@ -1,2 +1,6 @@
 /target/
 /dist/
+/helpers/target/
+/helpers/Cargo.lock
+/depth/target/
+/net/target/

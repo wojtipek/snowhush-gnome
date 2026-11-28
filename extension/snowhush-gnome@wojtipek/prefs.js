@@ -5,10 +5,17 @@ import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/ex
 
 import {_, LANGUAGES, setLanguage} from './i18n.js';
 
-const HALLOWEEN = [
-    ['season', 'Od 30 października do 1 listopada'],
-    ['always', 'Zawsze'],
-    ['off', 'Wyłączone'],
+const HOLIDAYS = [
+    ['halloween-days', 'Halloween', [
+        ['season', 'Od 30 października do 1 listopada'],
+        ['always', 'Zawsze'],
+        ['off', 'Wyłączone'],
+    ]],
+    ['new-year-days', 'Nowy Rok', [
+        ['season', 'Od 20 grudnia do 8 stycznia'],
+        ['always', 'Zawsze'],
+        ['off', 'Wyłączone'],
+    ]],
 ];
 
 const SWITCHES = [
@@ -19,6 +26,7 @@ const SWITCHES = [
     ['idle-slowdown', 'Wolniej po 5 min bezczynności'],
     ['rest-when-hidden', 'Pauza, gdy okno zasłania śnieg'],
     ['battery-slowdown', 'Wolniej na baterii'],
+    ['depth', 'Głębia tapety'],
 ];
 
 export default class SnowhushPreferences extends ExtensionPreferences {
@@ -65,10 +73,13 @@ export default class SnowhushPreferences extends ExtensionPreferences {
         snowGroup.add(opacityRow);
         labels.push([opacityRow, 'Widoczność opadów']);
 
-        const halloweenNames = Gtk.StringList.new(HALLOWEEN.map(([, text]) => text));
-        const halloweenRow = new Adw.ComboRow({model: halloweenNames});
-        snowGroup.add(halloweenRow);
-        labels.push([halloweenRow, 'Halloween']);
+        const holidays = HOLIDAYS.map(([key, title, choices]) => {
+            const names = Gtk.StringList.new(choices.map(([, text]) => text));
+            const row = new Adw.ComboRow({model: names});
+            snowGroup.add(row);
+            labels.push([row, title]);
+            return {key, choices, names, row};
+        });
 
         const languageGroup = new Adw.PreferencesGroup();
         page.add(languageGroup);
@@ -88,8 +99,10 @@ export default class SnowhushPreferences extends ExtensionPreferences {
             for (const [widget, text] of labels)
                 widget.title = _(text);
             names.splice(0, 1, [_('Automatycznie')]);
-            halloweenNames.splice(0, HALLOWEEN.length, HALLOWEEN.map(([, text]) => _(text)));
-            syncHalloween();
+            for (const holiday of holidays) {
+                holiday.names.splice(0, holiday.choices.length, holiday.choices.map(([, text]) => _(text)));
+                syncHoliday(holiday);
+            }
             updating = false;
         };
         const syncLanguage = () => {
@@ -100,12 +113,12 @@ export default class SnowhushPreferences extends ExtensionPreferences {
                 updating = false;
             }
         };
-        const syncHalloween = () => {
-            const index = Math.max(0, HALLOWEEN.findIndex(([value]) => value === settings.get_string('halloween-days')));
-            if (halloweenRow.selected !== index) {
+        const syncHoliday = ({key, choices, row}) => {
+            const index = Math.max(0, choices.findIndex(([value]) => value === settings.get_string(key)));
+            if (row.selected !== index) {
                 const was = updating;
                 updating = true;
-                halloweenRow.selected = index;
+                row.selected = index;
                 updating = was;
             }
         };
@@ -118,14 +131,16 @@ export default class SnowhushPreferences extends ExtensionPreferences {
         relabel();
         syncLanguage();
         syncSensitive();
-        halloweenRow.connect('notify::selected', () => {
-            if (updating)
-                return;
-            const value = HALLOWEEN[halloweenRow.selected]?.[0] ?? 'season';
-            if (settings.get_string('halloween-days') !== value)
-                settings.set_string('halloween-days', value);
-        });
-        settings.connect('changed::halloween-days', syncHalloween);
+        for (const holiday of holidays) {
+            holiday.row.connect('notify::selected', () => {
+                if (updating)
+                    return;
+                const value = holiday.choices[holiday.row.selected]?.[0] ?? 'season';
+                if (settings.get_string(holiday.key) !== value)
+                    settings.set_string(holiday.key, value);
+            });
+            settings.connect(`changed::${holiday.key}`, () => syncHoliday(holiday));
+        }
         languageRow.connect('notify::selected', () => {
             if (updating)
                 return;

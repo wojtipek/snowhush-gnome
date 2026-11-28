@@ -92,7 +92,6 @@ export class Scout {
         for (const actor of global.get_window_actors())
             this._watchWindow(actor.meta_window);
 
-        // GNOME 51 nie ma już ui/pointerWatcher.js – pozycję kursora odczytujemy sami
         this._pointerTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, POINTER_INTERVAL_MS, () => {
             if (!this._idle) {
                 const [x, y] = global.get_pointer();

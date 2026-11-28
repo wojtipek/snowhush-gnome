@@ -1,5 +1,5 @@
-use snow_core::geometry::smoothstep;
-use snow_core::halloween;
+use snowhush_core::geometry::smoothstep;
+use snowhush_core::halloween;
 
 use crate::desktop::Power;
 
@@ -37,4 +37,9 @@ pub fn power_from_system() -> Power {
         }
     }
     if mains_seen { Power::Battery } else { Power::Full }
+}
+
+pub fn local_time() -> snowhush_core::new_year::LocalTime {
+    let (year, month, day, hour, minute, second) = crate::ffi::local_time();
+    snowhush_core::new_year::LocalTime { year, month, day, hour, minute, second }
 }

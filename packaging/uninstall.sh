@@ -15,6 +15,7 @@ if uuid in items:
     subprocess.run(["gsettings", "set", "org.gnome.shell", "enabled-extensions", str(items)], check=True)
 PY
 pkill -x snowhush-engine 2>/dev/null || true
-rm -rf "$DEST"
+pkill -x snowhush-helper 2>/dev/null || true
+rm -rf "$DEST" "${XDG_CACHE_HOME:-$HOME/.cache}/snowhush-gnome"
 dconf reset -f /org/gnome/shell/extensions/snowhush-gnome/
 echo "Usunięto rozszerzenie, silnik i ustawienia. / Removed the extension, the engine and the settings."

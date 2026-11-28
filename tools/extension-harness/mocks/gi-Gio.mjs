@@ -7,6 +7,10 @@ const Gio = {
     SettingsBindFlags: {DEFAULT: 0},
     ThemedIcon: class { constructor(p) { this.name = p.name; } },
     FileIcon: class { constructor(p) { this.file = p.file; } },
-    File: {new_for_path(path) { return {path}; }},
+    File: {
+        new_for_path(path) { return {path}; },
+        new_for_uri(uri) { return {get_path: () => uri.startsWith('file://') ? decodeURIComponent(uri.slice(7)) : null}; },
+    },
+    Settings: class { constructor({schema_id}) { return globalThis.systemSettings[schema_id]; } },
 };
 export default Gio;

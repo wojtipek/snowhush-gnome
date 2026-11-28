@@ -2,13 +2,17 @@ use std::collections::HashMap;
 use std::ffi::{CString, c_void};
 use std::mem::size_of;
 
-use snow_core::geometry::V2;
-use snow_core::halloween::{self, PUMPKIN_ASPECT, PUMPKIN_CANDLE, SIGN_CAPTIONS};
-use snow_core::simulation::{COLUMN_WIDTH, PumpkinSprite, SnowSimulation, Sprite};
+use snowhush_core::geometry::V2;
+use snowhush_core::halloween::{self, PUMPKIN_ASPECT, PUMPKIN_CANDLE, SIGN_CAPTIONS};
+use snowhush_core::simulation::{BOUGH_SEGMENTS, COLUMN_WIDTH, PumpkinSprite, SnowSimulation, Sprite, TREE_HEIGHT, TreePiece, spark_pieces};
 
 use crate::damage::PileShape;
 use crate::gl::{self, Gl, GLint, GLuint};
 use crate::png;
+
+mod picture;
+
+pub use picture::{Lying, Painting};
 
 const HEIGHTS_WIDTH: i32 = 4096;
 const MAX_OCCLUDERS: usize = 16;
@@ -29,6 +33,17 @@ const GLASS_FRAGMENT: &str = include_str!("shaders/glass.frag");
 const DROP: &str = include_str!("shaders/drop.glsl");
 const LEAVES: &str = include_str!("shaders/leaves.glsl");
 const LITTER: &str = include_str!("shaders/litter.glsl");
+const TREE: &str = include_str!("shaders/tree.glsl");
+const BOUGH_VERTEX: &str = include_str!("shaders/bough.vert");
+const BOUGH_FRAGMENT: &str = include_str!("shaders/bough.frag");
+const DECOR_VERTEX: &str = include_str!("shaders/decor.vert");
+const DECOR_FRAGMENT: &str = include_str!("shaders/decor.frag");
+const SPARK_VERTEX: &str = include_str!("shaders/spark.vert");
+const SPARK_FRAGMENT: &str = include_str!("shaders/spark.frag");
+const NEEDLES: [&[u8]; 3] =
+    [include_bytes!("../assets/tree/needles-0.png"), include_bytes!("../assets/tree/needles-1.png"), include_bytes!("../assets/tree/needles-2.png")];
+const TREE_UNIFORMS: [&str; 11] = ["viewSize", "shake", "time", "light", "shadowTint", "bulbCount", "bulbs", "panel", "needles", "masks", "maskCount"];
+const AIR_UNIT: u32 = 5;
 const FADE_VERTEX: &str = "#version 300 es
 void main() {
     gl_Position = vec4(float(gl_VertexID & 1) * 2.0 - 1.0, float(gl_VertexID >> 1) * 2.0 - 1.0, 0.0, 1.0);
@@ -43,7 +58,11 @@ void main() {
 ";
 
 fn included(source: &str) -> String {
-    source.replace("#include \"drop.glsl\"", DROP).replace("#include \"leaves.glsl\"", LEAVES).replace("#include \"litter.glsl\"", LITTER)
+    source
+        .replace("#include \"drop.glsl\"", DROP)
+        .replace("#include \"leaves.glsl\"", LEAVES)
+        .replace("#include \"litter.glsl\"", LITTER)
+        .replace("#include \"tree.glsl\"", TREE)
 }
 
 const SIGNS: [&[u8]; SIGN_CAPTIONS.len()] = [
@@ -115,7 +134,6 @@ pub struct Renderer {
     glass: Program,
     fade: Program,
     fields_drawable: bool,
-    /// A field for each size of surface drawn while it has drops on its glass, with when it was last drawn into.
     fields: HashMap<(i32, i32), (GLuint, GLuint, std::time::Instant)>,
     sprite_vao: GLuint,
     empty_vao: GLuint,
@@ -127,6 +145,14 @@ pub struct Renderer {
     heights: Vec<f32>,
     signs: Vec<Option<(GLuint, [f32; 2])>>,
     pumpkin_pictures: [Option<GLuint>; 2],
+    bough: Program,
+    decor: Program,
+    spark: Program,
+    tree_vao: GLuint,
+    tree_buffer: GLuint,
+    needles: Option<GLuint>,
+    airs: HashMap<usize, (GLuint, u64)>,
+    picture_programs: Option<picture::Programs>,
 }
 
 impl Renderer {
@@ -140,10 +166,10 @@ impl Renderer {
                 &gl,
                 SPRITE_VERTEX,
                 &included(SPRITE_FRAGMENT),
-                &["viewSize", "scale", "time", "light", "shadowTint", "rim", "lantern", "pumpkins", "shake", "panel", "masks", "maskCount", "autumn", "blossom", "wilt", "glass", "field"],
+                &["viewSize", "scale", "time", "light", "shadowTint", "rim", "lantern", "pumpkins", "shake", "panel", "masks", "maskCount", "autumn", "blossom", "wilt", "glass", "field", "air"],
             )?;
             let field =
-                program(&gl, SPRITE_VERTEX, &included(FIELD_FRAGMENT), &["viewSize", "scale", "time", "lantern", "pumpkins", "shake", "panel", "field", "glass"])?;
+                program(&gl, SPRITE_VERTEX, &included(FIELD_FRAGMENT), &["viewSize", "scale", "time", "lantern", "pumpkins", "shake", "panel", "field", "glass", "air"])?;
             let glass = program(&gl, GLASS_VERTEX, GLASS_FRAGMENT, &["field", "light", "scale"])?;
             let fade = program(&gl, FADE_VERTEX, FADE_FRAGMENT, &[])?;
             let extensions = cstr((gl.GetString)(gl::EXTENSIONS));
@@ -219,11 +245,27 @@ impl Renderer {
                 (12, 2, 100),
                 (13, 2, 108),
                 (14, 4, 116),
-                (15, 1, 132),
+                (15, 3, 132),
             ];
             for (location, size, offset) in attributes {
                 (gl.EnableVertexAttribArray)(location);
                 (gl.VertexAttribPointer)(location, size, gl::FLOAT, 0, stride, offset as *const c_void);
+                (gl.VertexAttribDivisor)(location, 1);
+            }
+            (gl.BindVertexArray)(0);
+
+            let bough = program(&gl, BOUGH_VERTEX, &included(BOUGH_FRAGMENT), &TREE_UNIFORMS)?;
+            let decor = program(&gl, DECOR_VERTEX, &included(DECOR_FRAGMENT), &TREE_UNIFORMS)?;
+            let spark = program(&gl, SPARK_VERTEX, SPARK_FRAGMENT, &["viewSize", "shake", "covers", "coverCount", "panel"])?;
+            let mut tree_vao = 0;
+            (gl.GenVertexArrays)(1, &mut tree_vao);
+            let mut tree_buffer = 0;
+            (gl.GenBuffers)(1, &mut tree_buffer);
+            (gl.BindVertexArray)(tree_vao);
+            (gl.BindBuffer)(gl::ARRAY_BUFFER, tree_buffer);
+            for location in 0..6u32 {
+                (gl.EnableVertexAttribArray)(location);
+                (gl.VertexAttribPointer)(location, 4, gl::FLOAT, 0, size_of::<TreePiece>() as i32, (location as usize * 16) as *const c_void);
                 (gl.VertexAttribDivisor)(location, 1);
             }
             (gl.BindVertexArray)(0);
@@ -241,6 +283,14 @@ impl Renderer {
                 pile,
                 sign,
                 pumpkin,
+                bough,
+                decor,
+                spark,
+                tree_vao,
+                tree_buffer,
+                needles: None,
+                airs: HashMap::new(),
+                picture_programs: None,
                 field,
                 glass,
                 fade,
@@ -300,7 +350,18 @@ impl Renderer {
             self.load_pumpkin();
         }
         let ghosts = self.sprites[..sprites].iter().any(|sprite| sprite.ghost[0] > 0.0);
-        let extras = ambient.night > 0.0 || ghosts || !signs.is_empty() || !pumpkins.is_empty();
+        let tree = simulation.tree().filter(|tree| tree.base.y > -TREE_HEIGHT - 30.0);
+        if tree.is_some() {
+            self.load_needles();
+        }
+        let lights = simulation.tree_lights();
+        let garland: Vec<f32> = lights.iter().flat_map(|(light, _)| *light).collect();
+        let garland_colors: Vec<f32> = lights.iter().flat_map(|(_, color)| [color[0], color[1], color[2], 0.0]).collect();
+        let fireworks = simulation.fireworks();
+        let extras = ambient.night > 0.0 || ghosts || !signs.is_empty() || !pumpkins.is_empty() || tree.is_some() || fireworks.is_some();
+        if sprites > 0 {
+            self.bind_air(simulation);
+        }
 
         let view = [simulation.width(), simulation.height()];
         let (light, shadow_tint) = halloween::moonlit(ambient.light, ambient.shadow_tint, ambient.night);
@@ -352,6 +413,78 @@ impl Renderer {
                 }
             };
 
+            let draw_sparks = |pieces: &[TreePiece], covers: &[f32]| {
+                if pieces.is_empty() {
+                    return;
+                }
+                let p = &self.spark;
+                (gl.UseProgram)(p.id);
+                (gl.BindVertexArray)(self.tree_vao);
+                (gl.BindBuffer)(gl::ARRAY_BUFFER, self.tree_buffer);
+                (gl.BufferData)(gl::ARRAY_BUFFER, size_of_val(pieces) as isize, pieces.as_ptr().cast(), gl::STREAM_DRAW);
+                (gl.Uniform2f)(p.at("viewSize"), view[0], view[1]);
+                (gl.Uniform2f)(p.at("shake"), shake[0], shake[1]);
+                (gl.Uniform4fv)(p.at("panel"), 1, panel.as_ptr());
+                (gl.Uniform1i)(p.at("coverCount"), (covers.len() / 4) as i32);
+                if !covers.is_empty() {
+                    (gl.Uniform4fv)(p.at("covers"), (covers.len() / 4) as i32, covers.as_ptr());
+                }
+                (gl.DrawArraysInstanced)(gl::TRIANGLE_STRIP, 0, 4, pieces.len() as i32);
+            };
+            if let Some(fireworks) = fireworks {
+                let covers: Vec<f32> = if masks.is_empty() {
+                    simulation.covers.iter().take(32).flatten().copied().collect()
+                } else {
+                    masks.iter().flatten().copied().collect()
+                };
+                draw_sparks(&spark_pieces(&fireworks.sparks, time), &covers);
+            }
+            if let Some(tree) = tree
+                && let Some(needles) = self.needles
+            {
+                let drawing = tree.drawing();
+                let bulbs: Vec<f32> = drawing.bulbs.iter().flat_map(|bulb| bulb.place.into_iter().chain(bulb.color)).collect();
+                if tree.floor > 0.0 {
+                    let bottom = (tree.floor * size.1 as f32 / view[1].max(1.0)).round() as i32;
+                    (gl.Enable)(gl::SCISSOR_TEST);
+                    (gl.Scissor)(0, bottom, size.0, size.1 - bottom);
+                }
+                (gl.ActiveTexture)(gl::TEXTURE0);
+                (gl.BindTexture)(gl::TEXTURE_2D_ARRAY, needles);
+                (gl.BindVertexArray)(self.tree_vao);
+                (gl.BindBuffer)(gl::ARRAY_BUFFER, self.tree_buffer);
+                for (p, pieces, vertices) in [
+                    (&self.decor, &drawing.back, 4),
+                    (&self.bough, &drawing.boughs, (BOUGH_SEGMENTS as i32 + 1) * 2),
+                    (&self.decor, &drawing.decor, 4),
+                ] {
+                    if pieces.is_empty() {
+                        continue;
+                    }
+                    (gl.UseProgram)(p.id);
+                    (gl.Uniform2f)(p.at("viewSize"), view[0], view[1]);
+                    (gl.Uniform2f)(p.at("shake"), shake[0], shake[1]);
+                    (gl.Uniform1f)(p.at("time"), time);
+                    (gl.Uniform4f)(p.at("light"), light[0], light[1], light[2], light[3]);
+                    (gl.Uniform4fv)(p.at("shadowTint"), 1, shadow_tint.as_ptr());
+                    (gl.Uniform4fv)(p.at("panel"), 1, panel.as_ptr());
+                    let count = drawing.bulbs.len().min(46);
+                    (gl.Uniform1i)(p.at("bulbCount"), count as i32);
+                    if count > 0 {
+                        (gl.Uniform4fv)(p.at("bulbs"), (count * 2) as i32, bulbs.as_ptr());
+                    }
+                    (gl.Uniform1i)(p.at("needles"), 0);
+                    set_masks(p, true);
+                    (gl.BufferData)(gl::ARRAY_BUFFER, size_of_val(pieces.as_slice()) as isize, pieces.as_ptr().cast(), gl::STREAM_DRAW);
+                    (gl.DrawArraysInstanced)(gl::TRIANGLE_STRIP, 0, vertices, pieces.len() as i32);
+                }
+                (gl.BindTexture)(gl::TEXTURE_2D_ARRAY, 0);
+                (gl.Disable)(gl::SCISSOR_TEST);
+            }
+            if let Some(fireworks) = fireworks {
+                draw_sparks(&spark_pieces(&fireworks.held, time), &[]);
+            }
+
             if !pumpkins.is_empty()
                 && let [Some(shell), Some(face)] = self.pumpkin_pictures
             {
@@ -398,6 +531,8 @@ impl Renderer {
                 common(p);
                 (gl.Uniform1i)(p.at("heights"), 0);
                 (gl.Uniform1f)(p.at("columnWidth"), COLUMN_WIDTH);
+                (gl.Uniform4fv)(p.at("garland"), 3, garland.as_ptr());
+                (gl.Uniform4fv)(p.at("garlandColors"), 3, garland_colors.as_ptr());
                 for pile in &piles {
                     let occluders = pile.occluders.len().min(MAX_OCCLUDERS);
                     (gl.Uniform1i)(p.at("columnCount"), pile.count as i32);
@@ -448,8 +583,6 @@ impl Renderer {
                 if let Some((_, framebuffer)) = field {
                     let p = &self.field;
                     (gl.BindFramebuffer)(gl::FRAMEBUFFER, framebuffer);
-                    // The glass shows at most 2 pixels below the drops and reads the field at most 2 pixels around
-                    // where it is drawn: drawn within 4 pixels of them, it reads only what is cleared within 8.
                     (gl.Enable)(gl::SCISSOR_TEST);
                     scissor(gl, drops, 8.0, size);
                     (gl.Clear)(gl::COLOR_BUFFER_BIT);
@@ -458,6 +591,7 @@ impl Renderer {
                     common(p);
                     (gl.Uniform1f)(p.at("field"), 1.0);
                     (gl.Uniform1f)(p.at("glass"), 1.0);
+                    (gl.Uniform1i)(p.at("air"), AIR_UNIT as i32);
                     (gl.DrawArraysInstanced)(gl::TRIANGLE_STRIP, 0, 4, sprites as i32);
                     (gl.Disable)(gl::SCISSOR_TEST);
                     (gl.BindFramebuffer)(gl::FRAMEBUFFER, 0);
@@ -469,6 +603,7 @@ impl Renderer {
                 set_masks(p, true);
                 (gl.Uniform1f)(p.at("glass"), if field.is_some() { 1.0 } else { 0.0 });
                 (gl.Uniform1f)(p.at("field"), 0.0);
+                (gl.Uniform1i)(p.at("air"), AIR_UNIT as i32);
                 (gl.DrawArraysInstanced)(gl::TRIANGLE_STRIP, 0, 4, sprites as i32);
                 if let Some((texture, _)) = field {
                     let p = &self.glass;
@@ -499,10 +634,109 @@ impl Renderer {
         Ok(Frame { sprites, piles: shapes, extras })
     }
 
+    pub fn clear_surface(&self, size: (i32, i32)) {
+        let gl = &self.gl;
+        unsafe {
+            (gl.BindFramebuffer)(gl::FRAMEBUFFER, 0);
+            (gl.Viewport)(0, 0, size.0, size.1);
+            (gl.ClearColor)(0.0, 0.0, 0.0, 0.0);
+            (gl.Clear)(gl::COLOR_BUFFER_BIT);
+        }
+    }
+
+    fn bind_air(&mut self, simulation: &SnowSimulation) {
+        let (cells, size, version) = simulation.picture_air();
+        let key = simulation as *const SnowSimulation as usize;
+        let gl = &self.gl;
+        unsafe {
+            (gl.ActiveTexture)(gl::TEXTURE0 + AIR_UNIT);
+            let texture = match self.airs.get(&key) {
+                Some(&(texture, seen)) if seen == version => texture,
+                held => {
+                    let texture = match held {
+                        Some(&(texture, _)) => texture,
+                        None => {
+                            let mut texture = 0;
+                            (gl.GenTextures)(1, &mut texture);
+                            texture
+                        }
+                    };
+                    (gl.BindTexture)(gl::TEXTURE_2D, texture);
+                    (gl.PixelStorei)(gl::UNPACK_ALIGNMENT, 1);
+                    let blank = [255u8, 255, 255, 0];
+                    let (pixels, width, height) = if size.0 > 0 { (cells, size.0, size.1) } else { (&blank[..], 1, 1) };
+                    (gl.TexImage2D)(gl::TEXTURE_2D, 0, gl::RGBA8 as GLint, width as i32, height as i32, 0, gl::RGBA, gl::UNSIGNED_BYTE, pixels.as_ptr().cast());
+                    (gl.TexParameteri)(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::LINEAR);
+                    (gl.TexParameteri)(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::LINEAR);
+                    (gl.TexParameteri)(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, gl::CLAMP_TO_EDGE);
+                    (gl.TexParameteri)(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, gl::CLAMP_TO_EDGE);
+                    (gl.PixelStorei)(gl::UNPACK_ALIGNMENT, 4);
+                    self.airs.insert(key, (texture, version));
+                    texture
+                }
+            };
+            (gl.BindTexture)(gl::TEXTURE_2D, texture);
+            (gl.ActiveTexture)(gl::TEXTURE0);
+        }
+    }
+
+    pub fn forget_air(&mut self, simulation: &SnowSimulation) {
+        let key = simulation as *const SnowSimulation as usize;
+        if let Some((texture, _)) = self.airs.remove(&key) {
+            unsafe { (self.gl.DeleteTextures)(1, &texture) };
+        }
+    }
+
+    fn load_needles(&mut self) {
+        if self.needles.is_some() {
+            return;
+        }
+        let mut pixels = Vec::new();
+        let mut size = (0, 0);
+        for data in NEEDLES {
+            let Ok(picture) = png::decode(data) else { return };
+            size = (picture.width, picture.height);
+            let mut layer = picture.pixels;
+            for pixel in layer.chunks_exact_mut(4) {
+                let alpha = pixel[3] as u32;
+                for channel in &mut pixel[..3] {
+                    *channel = ((*channel as u32 * alpha + 127) / 255) as u8;
+                }
+            }
+            pixels.extend(layer);
+        }
+        let gl = &self.gl;
+        let mut texture = 0;
+        unsafe {
+            (gl.GenTextures)(1, &mut texture);
+            (gl.ActiveTexture)(gl::TEXTURE0);
+            (gl.BindTexture)(gl::TEXTURE_2D_ARRAY, texture);
+            (gl.TexParameteri)(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MIN_FILTER, gl::LINEAR_MIPMAP_LINEAR);
+            (gl.TexParameteri)(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_MAG_FILTER, gl::LINEAR);
+            (gl.TexParameteri)(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_WRAP_S, gl::CLAMP_TO_EDGE);
+            (gl.TexParameteri)(gl::TEXTURE_2D_ARRAY, gl::TEXTURE_WRAP_T, gl::CLAMP_TO_EDGE);
+            (gl.PixelStorei)(gl::UNPACK_ALIGNMENT, 4);
+            (gl.TexImage3D)(
+                gl::TEXTURE_2D_ARRAY,
+                0,
+                gl::RGBA8 as GLint,
+                size.0 as i32,
+                size.1 as i32,
+                NEEDLES.len() as i32,
+                0,
+                gl::RGBA,
+                gl::UNSIGNED_BYTE,
+                pixels.as_ptr().cast(),
+            );
+            (gl.GenerateMipmap)(gl::TEXTURE_2D_ARRAY);
+            (gl.BindTexture)(gl::TEXTURE_2D_ARRAY, 0);
+        }
+        self.needles = Some(texture);
+    }
+
     fn prepare_field(&mut self, glass: bool, size: (i32, i32)) {
         let gl = &self.gl;
         unsafe {
-            // A size no display has drawn at for a while, as after a resolution change, lets its field go.
             let now = std::time::Instant::now();
             let gone: Vec<(i32, i32)> = self
                 .fields
@@ -625,8 +859,6 @@ fn wick(pumpkin: &PumpkinSprite) -> V2 {
     pumpkin.anchor + V2::new((across - 0.5) * pumpkin.width, up * pumpkin.width * PUMPKIN_ASPECT)
 }
 
-/// Where the running drops and beads add to their field, in the surface's pixels, left, bottom, right, top: each
-/// reaches as far as the sprite shader draws it.
 fn drop_bounds(sprites: &[Sprite], shake: [f32; 2], view: [f32; 2], size: (i32, i32)) -> [f32; 4] {
     let mut bounds = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
     for sprite in sprites.iter().filter(|sprite| sprite.rain[0] > 1.5 && sprite.rain[0] < 2.5) {
@@ -639,7 +871,6 @@ fn drop_bounds(sprites: &[Sprite], shake: [f32; 2], view: [f32; 2], size: (i32, 
     [bounds[0] * across, bounds[1] * up, bounds[2] * across, bounds[3] * up]
 }
 
-/// Draws only within `bounds` and `margin` pixels around them; nothing at all when they are empty.
 unsafe fn scissor(gl: &Gl, bounds: [f32; 4], margin: f32, size: (i32, i32)) {
     let (width, height) = (size.0 as f32, size.1 as f32);
     let left = (bounds[0] - margin).floor().clamp(0.0, width) as i32;

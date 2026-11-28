@@ -1,5 +1,5 @@
 use crate::desktop::{Area, HalloweenDays, Monitor, Power, Window};
-use snow_core::simulation::Mode;
+use snowhush_core::simulation::Mode;
 
 #[derive(Debug, PartialEq)]
 pub enum Command {
@@ -20,6 +20,18 @@ pub enum Command {
     Power(Power),
     ClearSnow(bool),
     Halloween(HalloweenDays),
+    NewYear(HalloweenDays),
+    Wallpaper(bool),
+    Depth(bool),
+    PictureLevel(u32),
+    FightThrows(u32),
+    WallpaperPicture(Option<(String, [f32; 3], String)>),
+    FightInvite,
+    FightJoin(String),
+    FightLeave,
+    Click(f32, f32),
+    Hint(String),
+    Language(String),
     Slide(f32),
     Idle(bool),
     Mode { modes: Vec<Mode>, calm: bool },
@@ -70,6 +82,13 @@ pub fn parse(line: &str) -> Result<Command, String> {
             ["over-windows", _] => flag(rest.get(1)).map(Command::OverWindows),
             ["calm-fps", value] => value.parse::<u32>().map(|v| Command::CalmFps(v.clamp(10, 60))).map_err(|_| bad()),
             ["sharp", _] => flag(rest.get(1)).map(Command::Sharp),
+            ["new-year", value] => days(value).map(Command::NewYear).ok_or_else(bad),
+            ["wallpaper", _] => flag(rest.get(1)).map(Command::Wallpaper),
+            ["hint", ..] => Ok(Command::Hint(line.splitn(3, ' ').nth(2).unwrap_or_default().to_string())),
+            ["language", code] => Ok(Command::Language(code.to_string())),
+            ["depth", _] => flag(rest.get(1)).map(Command::Depth),
+            ["picture-level", value] => value.parse::<u32>().map(|v| Command::PictureLevel(v.min(2000))).map_err(|_| bad()),
+            ["fight-throws", value] => value.parse::<u32>().map(|v| Command::FightThrows(v.min(3))).map_err(|_| bad()),
             ["halloween", value] => match *value {
                 "season" | "1" => Ok(Command::Halloween(HalloweenDays::Season)),
                 "always" => Ok(Command::Halloween(HalloweenDays::Always)),
@@ -88,6 +107,26 @@ pub fn parse(line: &str) -> Result<Command, String> {
             _ => Err(bad()),
         },
         "clear" => flag(rest.first()).map(Command::ClearSnow),
+        "wallpaper" => match rest.as_slice() {
+            ["none"] => Ok(Command::WallpaperPicture(None)),
+            [placement, fill, ..] => {
+                let fill: Vec<f32> = fill.split(',').map(|v| v.parse().map_err(|_| bad())).collect::<Result<_, _>>()?;
+                let [r, g, b] = fill[..] else { return Err(bad()) };
+                let path = line.splitn(4, ' ').nth(3).ok_or_else(bad)?.to_string();
+                Ok(Command::WallpaperPicture(Some((placement.to_string(), [r, g, b], path))))
+            }
+            _ => Err(bad()),
+        },
+        "fight" => match rest.as_slice() {
+            ["invite"] => Ok(Command::FightInvite),
+            ["join", ..] => Ok(Command::FightJoin(line.splitn(3, ' ').nth(2).unwrap_or_default().to_string())),
+            ["leave"] => Ok(Command::FightLeave),
+            _ => Err(bad()),
+        },
+        "click" => match rest.as_slice() {
+            [x, y] => Ok(Command::Click(x.parse().map_err(|_| bad())?, y.parse().map_err(|_| bad())?)),
+            _ => Err(bad()),
+        },
         "idle" => flag(rest.first()).map(Command::Idle),
         "mode" => match rest[..] {
             [mode, calm] => {
@@ -99,6 +138,15 @@ pub fn parse(line: &str) -> Result<Command, String> {
         "pause" => flag(rest.first()).map(Command::Pause),
         "quit" => Ok(Command::Quit),
         _ => Err(bad()),
+    }
+}
+
+fn days(text: &str) -> Option<HalloweenDays> {
+    match text {
+        "season" | "1" => Some(HalloweenDays::Season),
+        "always" => Some(HalloweenDays::Always),
+        "off" | "0" => Some(HalloweenDays::Off),
+        _ => None,
     }
 }
 
@@ -178,6 +226,19 @@ mod tests {
         assert_eq!(parse("set halloween 0").unwrap(), Command::Halloween(HalloweenDays::Off));
         assert_eq!(parse("set halloween always").unwrap(), Command::Halloween(HalloweenDays::Always));
         assert_eq!(parse("set halloween season").unwrap(), Command::Halloween(HalloweenDays::Season));
+        assert_eq!(parse("set new-year always").unwrap(), Command::NewYear(HalloweenDays::Always));
+        assert_eq!(parse("set wallpaper 1").unwrap(), Command::Wallpaper(true));
+        assert_eq!(parse("set depth 0").unwrap(), Command::Depth(false));
+        assert_eq!(parse("set picture-level 5000").unwrap(), Command::PictureLevel(2000));
+        assert_eq!(
+            parse("wallpaper fill 0.1,0.2,0.3 /home/a/My Pictures/góry 1.jpg").unwrap(),
+            Command::WallpaperPicture(Some(("fill".into(), [0.1, 0.2, 0.3], "/home/a/My Pictures/góry 1.jpg".into())))
+        );
+        assert_eq!(parse("wallpaper none").unwrap(), Command::WallpaperPicture(None));
+        assert_eq!(parse("fight join snowhush://join/abc").unwrap(), Command::FightJoin("snowhush://join/abc".into()));
+        assert_eq!(parse("fight join").unwrap(), Command::FightJoin(String::new()));
+        assert_eq!(parse("click 10.5 20").unwrap(), Command::Click(10.5, 20.0));
+        assert_eq!(parse("set hint Kliknij bałwana").unwrap(), Command::Hint("Kliknij bałwana".into()));
         assert_eq!(parse("mode rain 0").unwrap(), Command::Mode { modes: vec![Mode::Rain], calm: false });
         assert_eq!(parse("set mode rain").unwrap(), Command::SetMode(vec![Mode::Rain]));
         assert_eq!(parse("set mode blossom").unwrap(), Command::SetMode(vec![Mode::Blossom]));

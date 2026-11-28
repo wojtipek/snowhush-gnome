@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use snow_core::simulation::{COLUMN_WIDTH, Sprite};
+use snowhush_core::simulation::{COLUMN_WIDTH, Sprite};
 
 const TILE: i32 = 16;
 const GLINT_EVERY: u32 = 6;
@@ -153,7 +153,7 @@ fn sprite_bounds(sprite: &Sprite, scale: f32) -> (f32, f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use snow_core::geometry::V2;
+    use snowhush_core::geometry::V2;
 
     fn flake(x: f32, y: f32) -> Sprite {
         Sprite { position: V2::new(x, y), size: 3.0, alpha: 1.0, ..Default::default() }
@@ -190,7 +190,7 @@ mod tests {
 #[cfg(test)]
 mod measure {
     use super::*;
-    use snow_core::simulation::SnowSimulation;
+    use snowhush_core::simulation::SnowSimulation;
 
     #[test]
     #[ignore]
@@ -202,7 +202,7 @@ mod measure {
             let mut heights = vec![0.0; 8192];
             let (mut sum, mut frames) = (0.0, 0);
             for frame in 0..30 * 90 {
-                simulation.step(1.0 / 30.0, snow_core::geometry::V2::new(-1e4, -1e4));
+                simulation.step(1.0 / 30.0, snowhush_core::geometry::V2::new(-1e4, -1e4));
                 let n = simulation.write_sprites(&mut buffer);
                 let piles: Vec<PileShape> = simulation
                     .write_layers(&mut heights)

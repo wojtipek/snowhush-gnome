@@ -39,6 +39,7 @@ rm -rf "$DEST"
 mkdir -p "$(dirname "$DEST")"
 cp -r "$SRC" "$DEST"
 chmod +x "$DEST/bin/snowhush-engine"
+if [ -f "$DEST/bin/snowhush-helper" ]; then chmod +x "$DEST/bin/snowhush-helper"; fi
 glib-compile-schemas "$DEST/schemas"
 
 if [ "$was_enabled" = yes ] && gnome-extensions enable "$UUID" 2>/dev/null; then

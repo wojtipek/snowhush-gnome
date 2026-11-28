@@ -60,6 +60,11 @@ pub const EXTENSIONS: GLenum = 0x1F03;
 pub const HALF_FLOAT: GLenum = 0x140B;
 pub const RG: GLenum = 0x8227;
 pub const RG16F: GLint = 0x822F;
+pub const TEXTURE_2D_ARRAY: GLenum = 0x8C1A;
+pub const REPEAT: GLint = 0x2901;
+pub const R8: GLint = 0x8229;
+pub const STATIC_DRAW: GLenum = 0x88E4;
+pub const STREAM_DRAW: GLenum = 0x88E0;
 
 macro_rules! gl_functions {
     ($($name:ident : fn($($arg:ty),*) $(-> $ret:ty)?;)*) => {
@@ -146,6 +151,11 @@ gl_functions! {
     FramebufferTexture2D: fn(GLenum, GLenum, GLenum, GLuint, GLint);
     DeleteFramebuffers: fn(GLsizei, *const GLuint);
     DeleteTextures: fn(GLsizei, *const GLuint);
+    TexImage3D: fn(GLenum, GLint, GLint, GLsizei, GLsizei, GLsizei, GLint, GLenum, GLenum, *const c_void);
+    DeleteBuffers: fn(GLsizei, *const GLuint);
+    DeleteVertexArrays: fn(GLsizei, *const GLuint);
+    Uniform3fv: fn(GLint, GLsizei, *const GLfloat);
+    Uniform1fv: fn(GLint, GLsizei, *const GLfloat);
 }
 
 pub fn lookup_with(get_proc: impl Fn(&CString) -> *mut c_void, fallback: Option<Library>) -> impl Fn(&str) -> *mut c_void {

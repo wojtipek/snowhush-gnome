@@ -455,6 +455,19 @@ impl Wayland {
         }
     }
 
+    pub fn set_input_region(&self, window: &WlWindow, rects: &[[i32; 4]]) {
+        let i = INTERFACES.get().unwrap();
+        unsafe {
+            let region = marshal(self.compositor, 1, iface(i.region), 0, &mut [arg_o(std::ptr::null_mut())]);
+            for &[x, y, width, height] in rects {
+                marshal(region, 1, std::ptr::null(), 0, &mut [arg_i(x), arg_i(y), arg_i(width), arg_i(height)]);
+            }
+            marshal(window.surface, 5, std::ptr::null(), 0, &mut [arg_o(region)]);
+            marshal(region, 0, std::ptr::null(), MARSHAL_DESTROY, &mut []);
+            marshal(window.surface, 6, std::ptr::null(), 0, &mut []);
+        }
+    }
+
     pub fn destroy_window(&self, window: WlWindow) {
         unsafe {
             if let Some(callback) = window.events.frame_callback {

@@ -3,22 +3,27 @@ mod desktop;
 mod egl;
 mod ffi;
 mod gl;
+mod helper;
 mod light;
+mod picture;
 mod png;
 mod protocol;
 mod render;
 mod screen;
+mod wallpaper;
 mod wl;
 
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::time::{Duration, Instant};
 
-use snow_core::halloween;
-use snow_core::geometry::V2;
-use snow_core::simulation::{Borrowed, Mapping, Mode, Stray, WindowId};
+use snowhush_core::halloween;
+use snowhush_core::new_year::{self, Holiday};
+use snowhush_core::geometry::V2;
+use snowhush_core::simulation::{Borrowed, Mapping, Mode, Stray, WindowId};
 
 use desktop::{Area, Desktop, HalloweenDays, Monitor, Power, Settings};
+use snowhush_core::snowman::room::{self, Failure, Heard, Room, State};
 use egl::{Egl, Platform};
 use protocol::Command;
 use render::Renderer;
@@ -63,6 +68,46 @@ fn main() {
     }
 }
 
+fn tell(line: &str) {
+    let mut out = std::io::stdout().lock();
+    let _ = out.write_all(line.as_bytes());
+    let _ = out.write_all(b"\n");
+    let _ = out.flush();
+}
+
+fn fight_status(room: &Room) -> String {
+    let hosting = room.invite.is_some() as u8;
+    let inside = (room.state != State::None) as u8;
+    let status = match &room.state {
+        State::None => "-".to_string(),
+        State::Opening => "opening".to_string(),
+        State::Joining => "joining".to_string(),
+        State::Open { me } => match &room.winner {
+            Some(winner) if winner == me => "youwon".to_string(),
+            Some(winner) => format!("won\t{}", helper::clean(room.name(winner).unwrap_or_default())),
+            None if room.players.is_empty() => "waiting".to_string(),
+            None => {
+                let mut parts = vec!["players".to_string(), String::new(), room.hearts(me).to_string()];
+                for player in &room.players {
+                    parts.push(helper::clean(&player.name));
+                    parts.push(room.hearts(&player.id).to_string());
+                }
+                parts.join("\t")
+            }
+        },
+        State::Failed(failure) => format!(
+            "failed\t{}",
+            match failure {
+                Failure::Unavailable => "unavailable",
+                Failure::Full => "full",
+                Failure::Closed => "closed",
+                Failure::Failed => "failed",
+            }
+        ),
+    };
+    format!("fight\t{hosting}\t{inside}\t{status}")
+}
+
 fn value(args: &[String], name: &str) -> Option<f32> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).and_then(|v| v.parse().ok())
 }
@@ -78,6 +123,8 @@ struct App {
     system_power: Power,
     light: [f32; 3],
     season: bool,
+    new_year_season: bool,
+    new_year: bool,
     halloween: bool,
     night: f32,
     started: Instant,
@@ -85,6 +132,13 @@ struct App {
     light_at: Instant,
     owners: HashMap<WindowId, usize>,
     owners_seen: u64,
+    wallpaper: Option<wallpaper::Wallpaper>,
+    room: Room,
+    room_shown: u64,
+    helper: helper::Helper,
+    fonts: helper::Fonts,
+    picture_kept_at: Instant,
+    hint: String,
     stats: Stats,
     quit: bool,
 }
@@ -110,6 +164,8 @@ fn run(standalone: bool, size: (i32, i32)) -> Result<(), String> {
         system_power: light::power_from_system(),
         light: light::daylight(),
         season: light::is_halloween(),
+        new_year_season: false,
+        new_year: false,
         halloween: false,
         night: 0.0,
         started: now,
@@ -117,6 +173,13 @@ fn run(standalone: bool, size: (i32, i32)) -> Result<(), String> {
         light_at: now + Duration::from_secs(60),
         owners: HashMap::new(),
         owners_seen: u64::MAX,
+        wallpaper: None,
+        room: Room::default(),
+        room_shown: u64::MAX,
+        helper: helper::Helper::new(),
+        fonts: helper::Fonts::default(),
+        picture_kept_at: now,
+        hint: String::new(),
         stats: Stats::new(now),
         quit: false,
     };
@@ -185,13 +248,24 @@ fn run(standalone: bool, size: (i32, i32)) -> Result<(), String> {
             if screen.window.closed() && standalone {
                 app.quit = true;
             }
+            if let Some(picture) = &mut screen.picture {
+                picture.handle_configure(&mut app.renderer, &app.egl);
+            }
         }
         app.tick();
         app.wayland.flush();
     }
     log!("koniec");
+    if app.room.state != State::None {
+        app.helper.send("leave");
+    }
+    app.helper.stop();
     let screens = std::mem::take(&mut app.screens);
-    for screen in screens {
+    for mut screen in screens {
+        if let Some(picture) = screen.picture.take() {
+            picture.release(&mut app.renderer, &app.egl, &app.wayland);
+        }
+        app.renderer.forget_air(&screen.simulation);
         screen.destroy(&app.wayland, &app.egl);
     }
     app.wayland.flush();
@@ -282,6 +356,65 @@ impl App {
                 let direction = self.screens.first().map_or(-1.0, |s| s.simulation.breeze_direction());
                 self.screens.iter_mut().for_each(|s| s.simulation.blow_away(direction, calm));
             }
+            Command::Wallpaper(on) => {
+                self.settings.wallpaper = on;
+                let accumulates = self.settings.accumulates();
+                self.screens.iter_mut().for_each(|s| s.simulation.accumulates = accumulates);
+                self.follow_pictures();
+            }
+            Command::Depth(on) => {
+                self.settings.depth = on;
+                self.follow_pictures();
+            }
+            Command::PictureLevel(level) => {
+                self.settings.picture_level = level;
+                if self.screens.iter().all(|s| s.picture.is_none()) {
+                    self.screens.iter_mut().for_each(|s| s.simulation.restore_picture(level as f32 / 1000.0));
+                }
+            }
+            Command::FightThrows(count) => self.settings.fight_throws = count,
+            Command::WallpaperPicture(found) => {
+                self.wallpaper = found.and_then(|(placement, fill, path)| wallpaper::Wallpaper::new(path.into(), &placement, fill));
+                self.follow_pictures();
+            }
+            Command::FightInvite => match &self.room.invite {
+                Some(invite) => {
+                    tell(&format!("copy {}", room::link(invite)));
+                    tell("say fight.copied");
+                }
+                None if self.fights() => {
+                    self.room.opening(false);
+                    if !self.helper.send("host") {
+                        self.room.fail(Failure::Failed);
+                    }
+                }
+                None => {}
+            },
+            Command::FightJoin(text) => {
+                if !room::holds_invite(&text) {
+                    tell("say fight.nolink");
+                } else if self.fights() {
+                    if self.room.state != State::None {
+                        self.helper.send("leave");
+                        self.room.leave();
+                    }
+                    self.room.opening(true);
+                    if !self.helper.send(&format!("join\t{}", helper::clean(text.trim()))) {
+                        self.room.fail(Failure::Failed);
+                    }
+                }
+            }
+            Command::FightLeave => {
+                self.helper.send("leave");
+                self.room.leave();
+            }
+            Command::Click(x, y) => self.click(x, y),
+            Command::Hint(text) => self.hint = text,
+            Command::Language(code) => snowhush_core::text::choose(&[code]),
+            Command::NewYear(days) => {
+                self.settings.new_year = days;
+                self.update_halloween();
+            }
             Command::Halloween(days) => {
                 self.settings.halloween = days;
                 self.update_halloween();
@@ -314,16 +447,35 @@ impl App {
     }
 
     fn update_halloween(&mut self) {
-        let wanted = self.settings.modes == [Mode::Snow]
-            && match self.settings.halloween {
-                HalloweenDays::Always => true,
-                HalloweenDays::Season => self.season,
-                HalloweenDays::Off => false,
-            };
-        if wanted != self.halloween {
+        let wants = |days: HalloweenDays, season: bool| match days {
+            HalloweenDays::Always => true,
+            HalloweenDays::Season => season,
+            HalloweenDays::Off => false,
+        };
+        self.new_year_season = new_year::today(light::local_time()).season;
+        let (ny, hw) = (self.settings.new_year, self.settings.halloween);
+        let holiday = if self.settings.modes != [Mode::Snow] {
+            None
+        } else if self.new_year_season && wants(ny, true) {
+            Some(Holiday::NewYear)
+        } else if self.season && wants(hw, true) {
+            Some(Holiday::Halloween)
+        } else if ny == HalloweenDays::Always {
+            Some(Holiday::NewYear)
+        } else if hw == HalloweenDays::Always {
+            Some(Holiday::Halloween)
+        } else {
+            None
+        };
+        let (wanted, festive) = (holiday == Some(Holiday::Halloween), holiday == Some(Holiday::NewYear));
+        if wanted != self.halloween || festive != self.new_year {
             self.halloween = wanted;
-            log!("Halloween: {}", if wanted { "tak" } else { "nie" });
-            self.screens.iter_mut().for_each(|s| s.simulation.set_halloween(wanted));
+            self.new_year = festive;
+            log!("święto: {holiday:?}");
+            for screen in &mut self.screens {
+                screen.simulation.set_halloween(wanted);
+                screen.simulation.set_new_year(festive);
+            }
         }
         self.night = halloween::night(wanted);
     }
@@ -448,8 +600,12 @@ impl App {
                 Err(error) => log!("nie można utworzyć nakładki: {error}"),
             }
         }
-        for screen in current {
+        for mut screen in current {
             log!("monitor {} odłączony", screen.monitor.index);
+            if let Some(picture) = screen.picture.take() {
+                picture.release(&mut self.renderer, &self.egl, &self.wayland);
+            }
+            self.renderer.forget_air(&screen.simulation);
             screen.destroy(&self.wayland, &self.egl);
         }
         kept.sort_by_key(|s| s.monitor.index);
@@ -463,9 +619,173 @@ impl App {
         self.desktop.generation += 1;
         for screen in &mut kept {
             screen.simulation.set_halloween(self.halloween);
+            screen.simulation.set_new_year(self.new_year);
         }
         self.screens = kept;
         self.apply_density();
+        self.follow_pictures();
+    }
+
+    fn follow_pictures(&mut self) {
+        let wanted = self.settings.reads_wallpaper() && self.wallpaper.is_some();
+        for screen in &mut self.screens {
+            screen.simulation.picture_frost = self.settings.wallpaper;
+            screen.simulation.picture_depth = self.settings.depth;
+            match (wanted, screen.picture.is_some()) {
+                (true, false) => match picture::PictureSnow::new(&self.wayland, &self.egl, &screen.monitor) {
+                    Ok(mut made) => {
+                        made.show(self.wallpaper.clone(), &self.renderer, &mut screen.simulation);
+                        screen.picture = Some(made);
+                    }
+                    Err(error) => log!("monitor {}: brak warstwy tapety: {error}", screen.monitor.index),
+                },
+                (false, true) => {
+                    if let Some(picture) = screen.picture.take() {
+                        picture.release(&mut self.renderer, &self.egl, &self.wayland);
+                    }
+                    screen.simulation.set_picture(None, None);
+                }
+                (true, true) => {
+                    if let Some(picture) = &mut screen.picture {
+                        picture.show(self.wallpaper.clone(), &self.renderer, &mut screen.simulation);
+                    }
+                }
+                (false, false) => {}
+            }
+        }
+        if !self.settings.depth && self.room.state != State::None {
+            self.helper.send("leave");
+            self.room.leave();
+        }
+    }
+
+    fn fights(&self) -> bool {
+        self.settings.depth && self.screens.iter().any(|screen| screen.picture.is_some())
+    }
+
+    fn tick_pictures(&mut self, now: Instant) {
+        if !self.screens.iter().any(|screen| screen.picture.is_some()) {
+            return;
+        }
+        self.play(now);
+        let (frost, fighting) = (self.settings.wallpaper, self.fights());
+        if !fighting {
+            self.fonts.let_go();
+        }
+        let hint = if self.settings.fight_throws >= 3 {
+            ""
+        } else if self.hint.is_empty() {
+            snowhush_core::text::tr("fight.hint.snowman")
+        } else {
+            self.hint.as_str()
+        };
+        let mut hits = Vec::new();
+        for (index, screen) in self.screens.iter_mut().enumerate() {
+            let covered = self.desktop.covered(screen.monitor.index);
+            let Some(picture) = &mut screen.picture else { continue };
+            picture.visible = !covered;
+            picture.tick(
+                &mut self.renderer,
+                &self.egl,
+                &self.wayland,
+                &mut screen.simulation,
+                &screen.monitor,
+                frost && !covered,
+                fighting,
+                &mut self.room,
+                index == 0,
+                hint,
+                &mut self.fonts,
+                now,
+            );
+            hits.extend(picture.take_hits());
+        }
+        for hit in hits {
+            self.helper.send(&format!("throw\t{}", helper::clean(&hit)));
+        }
+        for request in std::mem::take(&mut self.fonts.outgoing) {
+            if !self.helper.send(&request) {
+                self.fonts.forget_asked();
+                break;
+            }
+        }
+        self.keep_picture(now);
+    }
+
+    fn play(&mut self, now: Instant) {
+        let seconds = now.duration_since(self.started).as_secs_f64();
+        let mut heard = Vec::new();
+        for line in self.helper.take() {
+            let parts: Vec<&str> = line.split('\t').collect();
+            match parts.as_slice() {
+                ["set", ..] => {
+                    self.fonts.take_answer(&parts);
+                }
+                ["room", ticket, me] => {
+                    tell(&format!("copy {}", room::link(ticket)));
+                    heard.push(Heard::Room { ticket: ticket.to_string(), me: me.to_string() });
+                }
+                ["joined", me] => heard.push(Heard::Joined { me: me.to_string() }),
+                ["player", id, name] => heard.push(Heard::Player { id: id.to_string(), name: name.to_string() }),
+                ["left", id] => heard.push(Heard::Left { id: id.to_string() }),
+                ["throw", from, at] => heard.push(Heard::Throw { from: from.to_string(), at: at.to_string() }),
+                ["closed", reason] => heard.push(Heard::Closed { full: *reason == "full" }),
+                ["error"] => heard.push(Heard::Error),
+                ["unavailable"] => self.room.fail(Failure::Unavailable),
+                _ => log!("pomocnik: {line}"),
+            }
+        }
+        let me = self.room.me().map(str::to_string);
+        for one in heard {
+            if let Some((from, at)) = self.room.take(one, seconds) {
+                if let (Some(me), Some(screen)) = (&me, self.screens.first_mut())
+                    && let Some(picture) = &mut screen.picture
+                {
+                    picture.thrown(&from, &at, me, &mut screen.simulation);
+                }
+            }
+        }
+        self.room.tick(seconds);
+        if self.room.version != self.room_shown {
+            self.room_shown = self.room.version;
+            tell(&fight_status(&self.room));
+        }
+    }
+
+    fn keep_picture(&mut self, now: Instant) {
+        if now.duration_since(self.picture_kept_at) < Duration::from_secs(60) {
+            return;
+        }
+        self.picture_kept_at = now;
+        let Some(level) = self.screens.iter().find(|screen| screen.picture.is_some()).map(|screen| screen.simulation.picture_level()) else {
+            return;
+        };
+        let kept = (level * 1000.0).round() as u32;
+        if kept.abs_diff(self.settings.picture_level) >= 20 {
+            self.settings.picture_level = kept;
+            tell(&format!("picture-level {kept}"));
+        }
+    }
+
+    fn click(&mut self, x: f32, y: f32) {
+        let now = Instant::now();
+        for screen in &mut self.screens {
+            let b = screen.monitor.bounds;
+            if x < b.x as f32 || y < b.y as f32 || x >= (b.x + b.width) as f32 || y >= (b.y + b.height) as f32 {
+                continue;
+            }
+            let Some(picture) = &mut screen.picture else { return };
+            let local = (x - b.x as f32, y - b.y as f32);
+            let inside = picture.reach().iter().any(|&[rx, ry, rw, rh]| {
+                local.0 >= rx as f32 && local.1 >= ry as f32 && local.0 < (rx + rw) as f32 && local.1 < (ry + rh) as f32
+            });
+            if inside && picture.click(local, &mut screen.simulation, now) && self.settings.fight_throws < 3 {
+                self.settings.fight_throws += 1;
+                tell(&format!("fight-throws {}", self.settings.fight_throws));
+            }
+            screen.wake(now);
+            return;
+        }
     }
 
     fn tick(&mut self) {
@@ -479,7 +799,7 @@ impl App {
                 self.apply_density();
             }
             let season = light::is_halloween();
-            if season != self.season {
+            if season != self.season || new_year::today(light::local_time()).season != self.new_year_season {
                 self.season = season;
                 self.update_halloween();
             }
@@ -492,9 +812,20 @@ impl App {
             self.screens.iter_mut().for_each(|s| s.wake(now));
         }
         let time = (now.duration_since(self.started).as_secs_f64() % 1000.0) as f32;
+        let (celebration, rockets) = if self.new_year {
+            let local = light::local_time();
+            (new_year::celebration(local, now.duration_since(self.started).as_secs_f64()), new_year::fireworks_per_minute(local))
+        } else {
+            (None, 0.0)
+        };
+        for screen in &mut self.screens {
+            screen.simulation.celebration = celebration;
+            screen.simulation.fireworks_per_minute = rockets;
+        }
         let tolerance = Duration::from_millis(2);
         let power = self.power();
         self.screens.iter_mut().for_each(Screen::check_frame_callback);
+        self.tick_pictures(now);
         if self.screens.len() > 1 {
             self.hand_over(now);
             if self.settings.snow_on_windows {
@@ -560,8 +891,8 @@ impl Stats {
 }
 
 fn snapshot(path: &str, seconds: f32) -> Result<(), String> {
-    use snow_core::geometry::{Rect, V2};
-    use snow_core::simulation::{SnowSimulation, WindowSurface};
+    use snowhush_core::geometry::{Rect, V2};
+    use snowhush_core::simulation::{SnowSimulation, WindowSurface};
 
     let (width, height) = (960, 600);
     let egl = Egl::new(Platform::Surfaceless)?;

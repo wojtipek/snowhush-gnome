@@ -56,6 +56,18 @@ pub fn local_hour() -> f32 {
     }
 }
 
+pub fn local_time() -> (u32, u32, u32, u32, u32, f64) {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    unsafe {
+        let now = since.as_secs() as i64;
+        let mut tm: Tm = std::mem::zeroed();
+        if localtime_r(&now, &mut tm).is_null() {
+            return (2000, 1, 1, 12, 0, 0.0);
+        }
+        (tm.year as u32 + 1900, tm.mon as u32 + 1, tm.mday as u32, tm.hour as u32, tm.min as u32, tm.sec as f64 + since.subsec_nanos() as f64 / 1e9)
+    }
+}
+
 pub fn local_date() -> (u32, u32, f32) {
     unsafe {
         let now = time(std::ptr::null_mut());

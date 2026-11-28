@@ -1,9 +1,10 @@
 [package]
-name = "snow-core"
+name = "snowhush-core"
 version = "0.6.0"
 edition = "2024"
-license = "MIT"
+license = "PolyForm-Noncommercial-1.0.0"
 publish = false
 description = "Fizyka śniegu Snowhusha (kopia z core/ oryginału)"
 
 [dependencies]
+miniz_oxide = "0.8"

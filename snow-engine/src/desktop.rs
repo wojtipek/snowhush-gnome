@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
-use snow_core::geometry::Rect;
-use snow_core::simulation::{Mode, WindowSurface};
+use snowhush_core::geometry::Rect;
+use snowhush_core::simulation::{Mode, WindowSurface};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HalloweenDays {
@@ -118,6 +118,11 @@ pub struct Settings {
     pub calm_fps: u32,
     pub sharp: bool,
     pub halloween: HalloweenDays,
+    pub new_year: HalloweenDays,
+    pub wallpaper: bool,
+    pub depth: bool,
+    pub picture_level: u32,
+    pub fight_throws: u32,
     pub idle_slowdown: bool,
     pub rest_when_hidden: bool,
     pub battery_slowdown: bool,
@@ -126,7 +131,13 @@ pub struct Settings {
 
 impl Settings {
     pub fn accumulates(&self) -> bool {
-        self.ground || self.snow_on_windows
+        self.ground || self.snow_on_windows || self.wallpaper
+    }
+}
+
+impl Settings {
+    pub fn reads_wallpaper(&self) -> bool {
+        self.wallpaper || self.depth
     }
 }
 
@@ -142,6 +153,11 @@ impl Default for Settings {
             calm_fps: 20,
             sharp: false,
             halloween: HalloweenDays::Season,
+            new_year: HalloweenDays::Season,
+            wallpaper: false,
+            depth: true,
+            picture_level: 0,
+            fight_throws: 0,
             idle_slowdown: false,
             rest_when_hidden: false,
             battery_slowdown: false,
@@ -285,7 +301,6 @@ impl Desktop {
         top.is_some_and(|w| w.x <= area.x && w.y <= area.y && w.x + w.width >= area.x + area.width && w.y + w.height >= area.y + area.height)
     }
 
-    /// Whether the window is still open: shown here or kept on another workspace.
     pub fn exists(&self, id: u64) -> bool {
         self.elsewhere.contains(&id) || self.windows.iter().any(|window| window.id == id)
     }

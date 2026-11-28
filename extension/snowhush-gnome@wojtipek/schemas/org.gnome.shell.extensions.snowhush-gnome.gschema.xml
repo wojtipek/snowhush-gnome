@@ -76,6 +76,33 @@
       <default>'season'</default>
       <summary>Halloween: duchy ze śniegu i dynie od 30 października do świtu 1 listopada, zawsze albo wcale</summary>
     </key>
+    <key name="new-year-days" type="s">
+      <choices>
+        <choice value="season"/>
+        <choice value="always"/>
+        <choice value="off"/>
+      </choices>
+      <default>'season'</default>
+      <summary>Nowy Rok: choinka z prezentami i fajerwerki od 20 grudnia do świtu 8 stycznia, zawsze albo wcale</summary>
+    </key>
+    <key name="wallpaper" type="b">
+      <default>false</default>
+      <summary>Śnieg osiada na tapecie</summary>
+    </key>
+    <key name="depth" type="b">
+      <default>true</default>
+      <summary>Głębia tapety: płatki wpadają w głąb obrazu, a na nim stoją bałwany do bitwy na śnieżki</summary>
+    </key>
+    <key name="picture-level" type="i">
+      <range min="0" max="2000"/>
+      <default>0</default>
+      <summary>Ile śniegu leży na tapecie (zapamiętywane przez silnik)</summary>
+    </key>
+    <key name="fight-throws" type="i">
+      <range min="0" max="3"/>
+      <default>0</default>
+      <summary>Ile śnieżek już rzucono (podpowiedź znika po trzech)</summary>
+    </key>
     <key name="idle-slowdown" type="b">
       <default>false</default>
       <summary>Po 5 minutach bezczynności śnieg zwalnia do 10 klatek na sekundę</summary>

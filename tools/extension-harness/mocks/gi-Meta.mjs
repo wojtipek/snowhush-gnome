@@ -32,4 +32,6 @@ export class FakeWindow extends Emitter {
     stick() { this.sticky = true; }
     move_resize_frame(user, x, y, w, h) { this.moves.push([x, y, w, h]); this.rect = {x, y, width: w, height: h}; }
 }
+export class WindowActor { constructor(window) { this.meta_window = window; } get_parent() { return null; } }
+Meta.WindowActor = WindowActor;
 export default Meta;

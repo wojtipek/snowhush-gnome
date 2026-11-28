@@ -18,6 +18,12 @@ const MODES = [
     ['blossom', 'Kwiaty wiśni', 'Płatki', 'Zdmuchnij płatki'],
 ];
 
+const SETTLE = [
+    ['ground', 'Na dole ekranu'],
+    ['snow-on-windows', 'Na oknach'],
+    ['wallpaper', 'Na tapecie'],
+];
+
 export function activeModes(settings) {
     return settings.get_boolean('mixed') ? settings.get_strv('mix') : [settings.get_string('mode')];
 }
@@ -45,7 +51,7 @@ export function toggleMixed(settings) {
 
 const SnowToggle = GObject.registerClass(
 class SnowToggle extends QuickMenuToggle {
-    _init(settings, clearSnow, openOptions, path) {
+    _init(settings, clearSnow, openOptions, path, fight = {}) {
         super._init({
             iconName: ICON,
             toggleMode: true,
@@ -79,18 +85,17 @@ class SnowToggle extends QuickMenuToggle {
         this._settleMenu = new PopupMenu.PopupSubMenuMenuItem('Gromadzenie');
         this._labels.push([this._settleMenu.label, 'Gromadzenie']);
         this._settleItems = new Map();
-        for (const [key, text] of [['ground', 'Na dole ekranu'], ['snow-on-windows', 'Na oknach']]) {
+        for (const [key, text] of SETTLE) {
             const item = new PopupMenu.PopupSwitchMenuItem(text, settings.get_boolean(key));
             item.connect('toggled', (_item, state) => settings.set_boolean(key, state));
             this._settleMenu.menu.addMenuItem(item);
             this._settleItems.set(key, item);
             this._labels.push([item.label, text]);
         }
-        // Folded, the row sums up where snow settles: small icons instead of names, which would widen the menu;
-        // both on or both off stay words.
         this._settleIcons = {
             ground: new Gio.FileIcon({file: Gio.File.new_for_path(`${path}/icons/ground-symbolic.svg`)}),
             'snow-on-windows': new Gio.FileIcon({file: Gio.File.new_for_path(`${path}/icons/window-symbolic.svg`)}),
+            wallpaper: new Gio.FileIcon({file: Gio.File.new_for_path(`${path}/icons/wallpaper-symbolic.svg`)}),
         };
         this._settleSummary = new St.BoxLayout({style: 'spacing: 5px; margin-right: 6px;', y_align: Clutter.ActorAlign.CENTER});
         if (this._settleMenu._triangleBin)
@@ -100,6 +105,25 @@ class SnowToggle extends QuickMenuToggle {
         this._settleMenu.menu.connectObject('open-state-changed', () => this._syncSettleSummary(), this);
         this.menu.addMenuItem(this._settleMenu);
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+
+        this._fightMenu = new PopupMenu.PopupSubMenuMenuItem('Bitwa na śnieżki');
+        this._labels.push([this._fightMenu.label, 'Bitwa na śnieżki']);
+        this._fightStatus = new PopupMenu.PopupMenuItem('', {reactive: false});
+        this._fightMenu.menu.addMenuItem(this._fightStatus);
+        this._inviteItem = new PopupMenu.PopupMenuItem('Zaproś znajomych');
+        this._inviteItem.connect('activate', () => fight.invite?.());
+        this._fightMenu.menu.addMenuItem(this._inviteItem);
+        const joinItem = new PopupMenu.PopupMenuItem('Dołącz ze schowka');
+        joinItem.connect('activate', () => fight.join?.());
+        this._fightMenu.menu.addMenuItem(joinItem);
+        this._labels.push([joinItem.label, 'Dołącz ze schowka']);
+        this._leaveItem = new PopupMenu.PopupMenuItem('Opuść pokój');
+        this._leaveItem.connect('activate', () => fight.leave?.());
+        this._fightMenu.menu.addMenuItem(this._leaveItem);
+        this._labels.push([this._leaveItem.label, 'Opuść pokój']);
+        this._fightMenu.visible = false;
+        this._fight = [false, false, false, null];
+        this.menu.addMenuItem(this._fightMenu);
 
         this._intensityLabel = new PopupMenu.PopupMenuItem('', {reactive: false});
         this.menu.addMenuItem(this._intensityLabel);
@@ -158,6 +182,7 @@ class SnowToggle extends QuickMenuToggle {
             item.setToggleState(this._settings.get_boolean(key));
         this._settleItems.get('snow-on-windows').setSensitive(!this._settings.get_boolean('behind-windows'));
         this._settleMenu.visible = modes.some(m => m !== 'rain');
+        this._syncFight();
         this._syncSettleSummary();
         const intensity = this._settings.get_int('intensity');
         if (Math.round(this._intensity.value * 100) !== intensity)
@@ -167,11 +192,23 @@ class SnowToggle extends QuickMenuToggle {
         this.subtitle = this.checked ? `${intensity}%` : null;
     }
 
-    // Where snow settles, as the folded row shows it: both on or off as a word, else the keys of the one on.
+    setFight(available, hosting, inside, status) {
+        this._fight = [available, hosting, inside, status];
+        this._syncFight();
+    }
+
+    _syncFight() {
+        const [available, hosting, inside, status] = this._fight;
+        this._fightMenu.visible = available;
+        this._fightStatus.label.text = status ?? _('Kliknij bałwana, żeby rzucić w niego śnieżką');
+        this._inviteItem.label.text = _(hosting ? 'Skopiuj link z zaproszeniem' : 'Zaproś znajomych');
+        this._leaveItem.visible = inside;
+    }
+
     settleSummary() {
-        const on = ['ground', 'snow-on-windows'].filter(key => this._settings.get_boolean(key) &&
+        const on = SETTLE.map(([key]) => key).filter(key => this._settings.get_boolean(key) &&
             !(key === 'snow-on-windows' && this._settings.get_boolean('behind-windows')));
-        if (on.length === 2)
+        if (on.length === SETTLE.length)
             return _('Wszędzie');
         if (on.length === 0)
             return _('Wyłączone');
@@ -203,9 +240,14 @@ class SnowToggle extends QuickMenuToggle {
 
 export const SnowIndicator = GObject.registerClass(
 class SnowIndicator extends SystemIndicator {
-    _init(settings, clearSnow, openOptions, path) {
+    _init(settings, clearSnow, openOptions, path, fight) {
         super._init();
-        this.quickSettingsItems.push(new SnowToggle(settings, clearSnow, openOptions, path));
+        this._toggle = new SnowToggle(settings, clearSnow, openOptions, path, fight);
+        this.quickSettingsItems.push(this._toggle);
+    }
+
+    setFight(available, hosting, inside, status) {
+        this._toggle.setFight(available, hosting, inside, status);
     }
 
     destroy() {

@@ -33,7 +33,8 @@ Open **Quick Settings** (top-right corner, where Wi-Fi and Bluetooth are) and fi
 
 - **Snow**, **Autumn leaves**, **Rain** or **Cherry blossom**: what falls. On a switch, a gust clears what is lying around, then the new kind starts falling from the top. The tile changes its name and icon. Rain splashes on the windows and runs down their glass in drops
 - **Mixed**: two weathers at once, for example snow with rain. When on, two are ticked, and ticking a third unticks the one picked longest ago
-- **Accumulation**: where snow settles: **At the bottom of the screen** and **On windows** (each can be turned off; rain still splashes at the bottom). Folded, the row shows small icons of where snow settles, or *Everywhere* / *Off*
+- **Accumulation**: where snow settles: **At the bottom of the screen**, **On windows** and **On the wallpaper** (snow lies on the slopes, roofs and branches in the wallpaper's picture; each can be turned off; rain still splashes at the bottom). Folded, the row shows small icons of where snow settles, or *Everywhere* / *Off*
+- **Snowball fight** (with **Wallpaper depth** on): snowmen walk the wallpaper. Click one to throw a snowball at him. **Invite friends** copies a link; a friend copies it and picks **Join from clipboard**
 - **Intensity**: a slider from 0 to 100%
 - **Blow the snow away** (or **Blow the leaves away**, **Blow the petals away**; not shown with rain): a gust clears all the snow, including snow on windows on other workspaces
 - **Options**: opens the settings window
@@ -46,6 +47,8 @@ The settings window (also under the extension in the *Extensions* app) has:
 - **Sharper image**: draws at the full screen resolution instead of the GNOME scale (uses more GPU)
 - **Visibility of what falls**: a slider from 10 to 100%; lower values make what falls more see-through
 - **Halloween**: ghosts made of snow rise out of the drifts, jack-o'-lanterns glow in the snow and the cursor carries a candle. Choose from 30 October to 1 November (default), always, or off. Only with snow
+- **New Year**: a decorated fir with presents stands in the snow, fireworks go up and the garland counts down the last ten seconds at midnight. Choose from 20 December to 8 January (default), always, or off. Only with snow
+- **Wallpaper depth**: the picture's depth is read once per wallpaper (a few to a dozen or so seconds), flakes fall into it and snowmen walk it for snowball fights (on by default)
 - **Slower after 5 min idle**: after five minutes without mouse or keyboard the snow drops to 10 frames a second, and speeds up again when you're back
 - **Pause when a window hides the snow**: with **Flakes over windows** off (or **Behind windows** on), the snow stops while a window covers the whole screen
 - **Slower on battery**: fewer frames a second when unplugged (15 for calm snowfall, 30 at most)
@@ -79,8 +82,9 @@ GNOME Shell extension                           separate process
   indicator.js  the Snow tile and menu             wl.rs       Wayland client
 ```
 
-- **The engine** (Rust, no external crates, with its own small PNG decoder) draws the snow into one transparent, click-through window per monitor. It loads the system's libwayland, EGL and OpenGL ES libraries at run time.
+- **The engine** (Rust, with its own small PNG decoder) draws the snow into one transparent, click-through window per monitor. It loads the system's libwayland, EGL and OpenGL ES libraries at run time.
 - **The extension** starts the engine as a trusted Wayland client (`Meta.WaylandClient`), so it can recognise the engine's windows. It keeps them above normal windows, out of the window list and off the focus chain, and places them over each monitor's work area.
+- **The helper** (`helpers/`, `snowhush-helper`) runs what needs larger libraries: Depth Anything V2 Small (from Snowhush's `depth/`) to read the wallpaper's depth, the network for snowball fights with friends (`net/`) and the fonts for the words in a fight. The engine starts it only when needed.
 - They talk over the engine's standard input, one line of text per command (see [`protocol.rs`](snow-engine/src/protocol.rs)).
 
 `snow-core/src` is Snowhush's shared physics (`core/src`), copied unchanged. The Halloween pictures in `snow-engine/assets` and the shaders in `snow-engine/src/shaders` come from Snowhush too; the shaders are adapted to hide the snow behind windows. `scripts/sync-upstream.sh` pulls the latest version and runs its tests.

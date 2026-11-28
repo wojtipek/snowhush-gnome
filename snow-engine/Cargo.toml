@@ -11,4 +11,4 @@ name = "snowhush-engine"
 path = "src/main.rs"
 
 [dependencies]
-snow-core = { path = "../snow-core" }
+snowhush-core = { path = "../snow-core" }

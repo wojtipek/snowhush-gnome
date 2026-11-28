@@ -28,7 +28,8 @@ layout(location = 11) in vec3 leaf;
 layout(location = 12) in vec2 spin;
 layout(location = 13) in vec2 rain;
 layout(location = 14) in vec4 drop;
-layout(location = 15) in float petal;
+layout(location = 15) in vec3 petalScene;
+uniform sampler2D air;
 
 out vec2 vCoord;
 out float vAlpha;
@@ -48,6 +49,7 @@ flat out vec4 vSmear;
 flat out vec4 vRain;
 flat out vec4 vDrop;
 flat out float vPetal;
+out vec3 vSceneLight;
 
 float flicker(float t, float seed) {
     return 0.86 + 0.08 * sin(t * 11.0 + seed * 2.1) + 0.06 * sin(t * 29.0 + 1.3 + seed * 4.3);
@@ -85,14 +87,16 @@ void main() {
     bool running = rain.x > 1.5 && rain.x < 2.5;
     if (field > 0.5 ? !running : running && glass > 0.5) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        vWorld = (gl_Position.xy + 1.0) * 0.5 * viewSize;
         return;
     }
     vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
     vCoord = vec2(corner.x, 1.0 - corner.y);
+    vSceneLight = vec3(1.0);
     vWarm = candlelight(position);
     vRain = vec4(0.0);
     vDrop = vec4(0.0);
-    vPetal = petal;
+    vPetal = petalScene.x;
     if (rain.x > 4.5) {
         float thick = max(size * scale, 1.0);
         vec2 piece = velocity * scale;
@@ -130,6 +134,7 @@ void main() {
         }
         vec2 center = (middle + shake) / viewSize * 2.0 - 1.0;
         gl_Position = vec4(center + (corner - 0.5) * extent * 2.0 / (viewSize * scale), 0.0, 1.0);
+        vWorld = (gl_Position.xy + 1.0) * 0.5 * viewSize;
         if (!glass) {
             // A streak in the air is a thin line: its quad lies along it, as wide as its sheath reaches, in the
             // coordinates of the square it would otherwise fill.
@@ -138,6 +143,7 @@ void main() {
             vec2 halfSize = vec2(run * 0.5, 0.0) + pixels * 0.575 + 1.0;
             vec2 offset = mat2(along, vec2(-along.y, along.x)) * ((corner - 0.5) * 2.0 * halfSize);
             gl_Position = vec4(center + offset * 2.0 / (viewSize * scale), 0.0, 1.0);
+            vWorld = (gl_Position.xy + 1.0) * 0.5 * viewSize;
             vCoord = vec2(0.5 + offset.x / extent, 0.5 - offset.y / extent);
         }
         vWorld = (gl_Position.xy + 1.0) * 0.5 * viewSize;
@@ -191,4 +197,10 @@ void main() {
     vPose = pose;
     vMood = vec4(mood, size, 0.0);
     if (ghost.x > 0.0) vSpin = time + ghost.x * 40.0;
+    vec2 scene = petalScene.yz;
+    if (scene.x >= 0.0) {
+        vec4 here = textureLod(air, vec2(position.x / viewSize.x, 1.0 - position.y / viewSize.y), 0.0);
+        vAlpha *= smoothstep(-0.02, 0.02, scene.x - here.a);
+        vSceneLight = mix(vec3(1.0), here.rgb, scene.y);
+    }
 }

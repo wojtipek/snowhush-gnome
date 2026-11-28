@@ -65,7 +65,10 @@ function pointerAt(x, y) {
     for (const fn of [...(globalThis.sources ?? new Map()).values()])
         fn();
 }
+const stage = new Emitter();
+stage.get_event_actor = event => event.actor;
 globalThis.global = {
+    stage,
     backend: {get_core_idle_monitor: () => idleMonitor},
     display,
     context: {},
@@ -204,6 +207,22 @@ engine.setBehindWindows(true);
 assert.equal(overlay.setType, 1, 'typ DESKTOP za oknami');
 engine.setBehindWindows(false);
 
+const wallpaperWindow = new FakeWindow({id: 98, title: 'snowhush-wallpaper-0', rect: {x: 0, y: 0, width: 1, height: 1}});
+wallpaperWindow._owner = globalThis.lastProcess;
+wallpaperWindow.lower = function () { this.lowered = (this.lowered ?? 0) + 1; };
+actors.push({meta_window: wallpaperWindow, visible: true});
+display.emit('window-created', wallpaperWindow);
+assert.equal(wallpaperWindow.setType, 1, 'tapeta zawsze jako DESKTOP');
+assert.deepEqual(wallpaperWindow.moves.at(-1), [0, 0, 1920, 1080], 'tapeta na cały monitor, także pod paskiem');
+assert.ok(wallpaperWindow.lowered >= 1, 'tapeta pod nakładką');
+assert.ok(engine.isPicture(wallpaperWindow) && !engine.isPicture(overlay));
+scout._sendWindows(true);
+assert.ok(!sent().join(' ').includes('98:'), 'tapeta nie jest traktowana jak okno');
+engine.setBehindWindows(true);
+assert.equal(wallpaperWindow.setType, 1);
+assert.ok(wallpaperWindow.lowered >= 2, 'po przejściu za okna tapeta znów na spód');
+engine.setBehindWindows(false);
+
 Main.layoutManager.getWorkAreaForMonitor = i => ({x: 1920, y: 40, width: 2500, height: 1400});
 display.emit('workareas-changed');
 assert.deepEqual(overlay.moves.at(-1), [1920, 40, 2500, 1400]);
@@ -283,15 +302,17 @@ class FakeSettings extends Emitter {
 }
 const menuSettings = new FakeSettings({enabled: true, ground: true, intensity: 75, opacity: 100, mixed: false, mix: ['autumn', 'snow'], language: '', accumulate: true, melt: true,
     'snow-on-windows': true, 'over-windows': true, 'behind-windows': false, sharp: false, 'halloween-days': 'season',
-    'idle-slowdown': false, 'rest-when-hidden': false, 'battery-slowdown': false, mode: 'snow'});
-let cleared = 0, opened = 0;
+    'idle-slowdown': false, 'rest-when-hidden': false, 'battery-slowdown': false, mode: 'snow', wallpaper: true, depth: true,
+    'new-year-days': 'season', 'picture-level': 0, 'fight-throws': 0});
+let cleared = 0, opened = 0, invited = 0, joined = 0, left = 0;
 const {SnowIndicator} = await import(`${EXT}/indicator.js`);
-const indicator = new SnowIndicator(menuSettings, () => cleared++, () => opened++, '/ext');
+const indicator = new SnowIndicator(menuSettings, () => cleared++, () => opened++, '/ext',
+    {invite: () => invited++, join: () => joined++, leave: () => left++});
 const toggle = indicator.quickSettingsItems[0];
 const menuItems = () => toggle.menu.items.flatMap(i => i.items?.length ? i.items : [i]).filter(i => i.label);
 const labels = () => menuItems().map(i => i.label.text);
 const item = text => menuItems().find(i => i.label.text === text);
-assert.deepEqual(labels(), ['Śnieg', 'Jesienne liście', 'Deszcz', 'Kwiaty wiśni', 'Mieszane', 'Gromadzenie', 'Intensywność: 75%', 'Zdmuchnij śnieg', 'Opcje']);
+assert.deepEqual(labels(), ['Śnieg', 'Jesienne liście', 'Deszcz', 'Kwiaty wiśni', 'Mieszane', 'Gromadzenie', 'Bitwa na śnieżki', 'Intensywność: 75%', 'Zdmuchnij śnieg', 'Opcje']);
 assert.equal(toggle.title, 'Śnieg');
 assert.equal(toggle.subtitle, '75%');
 assert.equal(toggle.gicon.name, 'weather-snow-symbolic');
@@ -350,11 +371,15 @@ assert.equal(toggle.title, 'Deszcz');
 item('Śnieg').activate();
 assert.equal(toggle.title, 'Śnieg');
 const settle = item('Gromadzenie');
-const [groundItem, windowsItem] = settle.menu.items;
+const [groundItem, windowsItem, wallpaperItem] = settle.menu.items;
 const summary = () => settle.children.find(c => c.children);
 const shown = () => summary().children.map(c => c.text ?? c.gicon.file.path);
 assert.equal(settle.children.indexOf(summary()), 1, 'podsumowanie przed strzałką');
-assert.deepEqual(shown(), ['Wszędzie'], 'oba miejsca włączone: słowo');
+assert.deepEqual(shown(), ['Wszędzie'], 'wszystkie miejsca włączone: słowo');
+assert.equal(wallpaperItem.label.text, 'Na tapecie');
+wallpaperItem.toggle();
+assert.equal(menuSettings.values.wallpaper, false);
+assert.deepEqual(shown(), ['/ext/icons/ground-symbolic.svg', '/ext/icons/window-symbolic.svg'], 'dwa miejsca: ich ikonki');
 assert.equal(groundItem.label.text, 'Na dole ekranu');
 assert.equal(windowsItem.label.text, 'Na oknach');
 groundItem.toggle();
@@ -365,14 +390,35 @@ assert.equal(menuSettings.values['snow-on-windows'], false);
 assert.deepEqual(shown(), ['Wyłączone']);
 windowsItem.toggle();
 groundItem.toggle();
+wallpaperItem.toggle();
 menuSettings.set_boolean('behind-windows', true);
 assert.equal(windowsItem.sensitive, false, 'za oknami śnieg na okna nie spada');
-assert.deepEqual(shown(), ['/ext/icons/ground-symbolic.svg'], 'za oknami liczy się tylko dół ekranu');
+assert.deepEqual(shown(), ['/ext/icons/ground-symbolic.svg', '/ext/icons/wallpaper-symbolic.svg'], 'za oknami nie liczą się okna');
 menuSettings.set_boolean('behind-windows', false);
 settle.menu.toggle();
 assert.equal(summary().visible, false, 'rozwinięte: bez podsumowania');
 settle.menu.toggle();
 assert.equal(summary().visible, true);
+const fightMenu = item('Bitwa na śnieżki');
+assert.equal(fightMenu.visible, false, 'bez tapety nie ma bitwy');
+indicator.setFight(true, false, false, null);
+assert.equal(fightMenu.visible, true);
+const [fightStatus, inviteItem, joinItem, leaveItem] = fightMenu.menu.items;
+assert.equal(fightStatus.label.text, 'Kliknij bałwana, żeby rzucić w niego śnieżką');
+assert.equal(inviteItem.label.text, 'Zaproś znajomych');
+assert.equal(leaveItem.visible, false);
+inviteItem.activate();
+joinItem.activate();
+indicator.setFight(true, true, true, 'Ty ♥5 · Ola ♥3');
+assert.equal(fightStatus.label.text, 'Ty ♥5 · Ola ♥3');
+assert.equal(inviteItem.label.text, 'Skopiuj link z zaproszeniem');
+assert.equal(leaveItem.visible, true);
+leaveItem.activate();
+assert.deepEqual([invited, joined, left], [1, 1, 1]);
+menuSettings.set_string('language', 'de');
+assert.equal(inviteItem.label.text, 'Einladungslink kopieren');
+menuSettings.set_string('language', '');
+indicator.setFight(false, false, false, null);
 item('Zdmuchnij śnieg').activate();
 assert.equal(cleared, 1);
 item('Opcje').activate();
@@ -386,16 +432,23 @@ assert.equal(window.title, 'Snowhush dla GNOME');
 assert.equal(snowGroup.title, 'Śnieg');
 assert.deepEqual(snowGroup.children.map(r => r.title),
     ['Topnienie', 'Płatki nad oknami', 'Za oknami', 'Ostrzejszy obraz',
-        'Wolniej po 5 min bezczynności', 'Pauza, gdy okno zasłania śnieg', 'Wolniej na baterii', 'Widoczność opadów', 'Halloween']);
-assert.deepEqual(snowGroup.children.slice(0, 7).map(r => r.active), [true, true, false, false, false, false, false]);
-const opacityScale = snowGroup.children[7].suffix;
+        'Wolniej po 5 min bezczynności', 'Pauza, gdy okno zasłania śnieg', 'Wolniej na baterii', 'Głębia tapety', 'Widoczność opadów', 'Halloween', 'Nowy Rok']);
+assert.deepEqual(snowGroup.children.slice(0, 8).map(r => r.active), [true, true, false, false, false, false, false, true]);
+const opacityScale = snowGroup.children[8].suffix;
 assert.equal(opacityScale.value, 100);
 assert.equal(opacityScale.format(null, 40), '40%');
 opacityScale.set_value(55);
 assert.equal(menuSettings.values.opacity, 55);
 menuSettings.set_int('opacity', 30);
 assert.equal(opacityScale.value, 30);
-const halloweenRow = snowGroup.children[8];
+const halloweenRow = snowGroup.children[9];
+const newYearRow = snowGroup.children[10];
+assert.deepEqual(newYearRow.model.items, ['Od 20 grudnia do 8 stycznia', 'Zawsze', 'Wyłączone']);
+newYearRow.selected = 2;
+assert.equal(menuSettings.values['new-year-days'], 'off');
+menuSettings.set_string('new-year-days', 'always');
+assert.equal(newYearRow.selected, 1);
+menuSettings.set_string('new-year-days', 'season');
 assert.deepEqual(halloweenRow.model.items, ['Od 30 października do 1 listopada', 'Zawsze', 'Wyłączone']);
 assert.equal(halloweenRow.selected, 0);
 halloweenRow.selected = 1;
@@ -441,8 +494,19 @@ assert.equal(item('Zdmuchnij śnieg').sensitive, false);
 
 const {TRANSLATIONS} = await import(`${EXT}/i18n.js`);
 for (const [code, list] of Object.entries(TRANSLATIONS))
-    assert.equal(list.length, 38, `pełne tłumaczenie: ${code}`);
+    assert.equal(list.length, 60, `pełne tłumaczenie: ${code}`);
 
+const background = new FakeSettings({'picture-uri': 'file:///home/u/Obrazy/g%C3%B3ry%201.jpg', 'picture-uri-dark': '', 'picture-options': 'zoom', 'primary-color': '#336699'});
+background.settings_schema = {has_key: () => true};
+const desktopInterface = new FakeSettings({'color-scheme': 'default'});
+desktopInterface.settings_schema = {has_key: () => true};
+globalThis.systemSettings = {'org.gnome.desktop.background': background, 'org.gnome.desktop.interface': desktopInterface};
+const wallpaperModule = await import(`${EXT}/wallpaper.js`);
+assert.equal(wallpaperModule.slideshowPicture('<background><static><duration>1</duration><file>/usr/share/a.jpg</file></static></background>'), '/usr/share/a.jpg');
+assert.equal(wallpaperModule.slideshowPicture('<file><size width="1">/x/b.png</size></file>'), '/x/b.png');
+assert.deepEqual(wallpaperModule.parseColor('#ff0000'), [1, 0, 0]);
+const {WindowActor} = await import('./mocks/gi-Meta.mjs');
+const {clipboard} = await import('./mocks/gi-St.mjs');
 const {default: SnowhushExtension} = await import(`${EXT}/extension.js`);
 const extSettings = new FakeSettings({...menuSettings.values, 'calm-fps': 20, enabled: false, mode: 'autumn', mixed: false, intensity: 50});
 const ext = new SnowhushExtension({path: '/ext'});
@@ -458,6 +522,11 @@ assert.deepEqual(extSettings.user, {});
 assert.ok(extSent.includes('set ground 0') && extSent.includes('set snow-on-windows 0'), 'stare „bez gromadzenia” wyłącza oba miejsca');
 assert.ok(extSent.includes('set opacity 0.3'));
 assert.ok(extSent.includes('set halloween season'));
+assert.ok(extSent.includes('set new-year season'));
+assert.ok(extSent.includes('set wallpaper 1') && extSent.includes('set depth 1'));
+assert.ok(extSent.includes('wallpaper fill 0.2,0.4,0.6 /home/u/Obrazy/góry 1.jpg'), extSent.join('|'));
+assert.ok(extSent.includes('set hint Kliknij bałwana, żeby rzucić w niego śnieżką'));
+assert.ok(extSent.includes('set language pl'));
 assert.ok(!extSent.some(l => l.startsWith('mode')));
 extSent.length = 0;
 extSettings.set_string('mode', 'snow');
@@ -475,6 +544,46 @@ extSettings.set_int('intensity', 20);
 assert.equal(extSent.at(-1), 'set intensity 0.2');
 extSettings.set_string('halloween-days', 'always');
 assert.equal(extSent.at(-1), 'set halloween always');
+extSettings.set_string('new-year-days', 'off');
+assert.equal(extSent.at(-1), 'set new-year off');
+background.set_string('picture-options', 'none');
+assert.equal(extSent.at(-1), 'wallpaper none');
+desktopInterface.set_string('color-scheme', 'prefer-dark');
+background.set_string('picture-uri-dark', 'file:///d.png');
+background.set_string('picture-options', 'scaled');
+assert.equal(extSent.at(-1), 'wallpaper fit 0.2,0.4,0.6 /d.png');
+
+ext._running = true;
+ext._syncFight();
+const extToggle = ext._indicator.quickSettingsItems[0];
+assert.equal(extToggle._fightMenu.visible, true, 'z tapetą i głębią jest bitwa');
+assert.equal(stage.count('captured-event'), 1);
+const picture = {};
+ext._engine.isPicture = window => window === picture;
+const press = (x, y, window) => ({type: () => 7, get_button: () => 1, get_coords: () => [x, y], actor: window && new WindowActor(window)});
+extSent.length = 0;
+stage.emit('captured-event', press(10.4, 20.6, picture));
+stage.emit('captured-event', press(30, 40, {}));
+assert.deepEqual(extSent, ['click 10 21'], 'tylko kliknięcia w tapetę');
+ext._engineSaid('fight\t1\t1\tplayers\t\t5\tOla\t3');
+assert.equal(extToggle._fightStatus.label.text, 'Ty ♥5 · Ola ♥3');
+assert.equal(extToggle._inviteItem.label.text, 'Skopiuj link z zaproszeniem');
+ext._engineSaid('fight\t0\t1\twon\tOla');
+assert.equal(extToggle._fightStatus.label.text, 'Ola wygrywa!');
+ext._engineSaid('fight\t0\t0\tfailed\tfull');
+assert.equal(extToggle._fightStatus.label.text, 'Pokój jest pełny');
+ext._engineSaid('copy snowhush://join/abc');
+assert.equal(clipboard.text, 'snowhush://join/abc');
+extSent.length = 0;
+ext._joinFight();
+assert.deepEqual(extSent, ['fight join snowhush://join/abc']);
+ext._engineSaid('picture-level 345');
+assert.equal(extSettings.values['picture-level'], 345);
+ext._engineSaid('say fight.nolink');
+assert.equal(extToggle._fightStatus.label.text, 'W schowku nie ma linku z zaproszeniem');
+extSettings.set_boolean('depth', false);
+assert.equal(extToggle._fightMenu.visible, false);
+assert.equal(stage.count('captured-event'), 0, 'bez głębi nie słuchamy kliknięć');
 ext.disable();
 
 console.log('rozszerzenie: wszystkie testy przeszły');

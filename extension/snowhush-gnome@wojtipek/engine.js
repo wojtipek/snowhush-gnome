@@ -5,6 +5,7 @@ import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const TITLE_PATTERN = /^snowhush-overlay-(\d+)$/;
+const PICTURE_PATTERN = /^snowhush-wallpaper-(\d+)$/;
 const APP_ID = 'org.snowhush.Overlay';
 const LATEST_ONLY = new Set(['monitors', 'windows', 'elsewhere', 'cursor', 'covered', 'power']);
 const MAX_RESTARTS = 5;
@@ -22,6 +23,8 @@ export class Engine {
         this._queue = [];
         this._writing = false;
         this._overlays = new Map();
+        this._pictures = new Map();
+        this.onLine = null;
         this._windowSignals = new Map();
         this._behindWindows = false;
         this._restarts = [];
@@ -58,7 +61,11 @@ export class Engine {
     }
 
     isOverlay(window) {
-        return this._overlays.has(window) || this._looksLikeOverlay(window);
+        return this._overlays.has(window) || this._pictures.has(window) || this._looksLikeOverlay(window);
+    }
+
+    isPicture(window) {
+        return this._pictures.has(window);
     }
 
     setBehindWindows(behind) {
@@ -67,6 +74,11 @@ export class Engine {
         this._behindWindows = behind;
         for (const window of this._overlays.keys())
             this._applyType(window);
+        for (const window of this._pictures.keys()) {
+            try {
+                window.lower();
+            } catch {}
+        }
     }
 
     send(line) {
@@ -122,6 +134,7 @@ export class Engine {
             this._client = null;
             this._stdin = null;
             this._overlays.clear();
+            this._pictures.clear();
             if (!this._stopping)
                 this._scheduleRestart();
         });
@@ -144,6 +157,8 @@ export class Engine {
                     return;
                 if (line === 'ready')
                     log('silnik gotowy');
+                else
+                    this.onLine?.(line);
                 readLine();
             });
         };
@@ -265,10 +280,22 @@ export class Engine {
         }
         this._windowSignals.delete(window);
         this._overlays.delete(window);
+        this._pictures.delete(window);
         this._corrections?.delete(window);
     }
 
     _readIndex(window) {
+        const picture = PICTURE_PATTERN.exec(window.get_title() ?? '');
+        if (picture) {
+            this._overlays.delete(window);
+            this._pictures.set(window, Number(picture[1]));
+            this._applyType(window);
+            this._position(window);
+            try {
+                window.lower();
+            } catch {}
+            return;
+        }
         const match = TITLE_PATTERN.exec(window.get_title() ?? '');
         if (!match)
             return;
@@ -278,18 +305,19 @@ export class Engine {
     }
 
     _applyType(window) {
-        const type = this._behindWindows ? Meta.WindowType.DESKTOP : Meta.WindowType.DOCK;
+        const behind = this._behindWindows || this._pictures.has(window);
+        const type = behind ? Meta.WindowType.DESKTOP : Meta.WindowType.DOCK;
         try {
             if (window.set_type) {
                 window.set_type(type);
                 window.hide_from_window_list?.();
             } else if (this._client) {
-                if (this._behindWindows)
+                if (behind)
                     this._client.make_desktop?.(window);
                 else
                     this._client.make_dock?.(window);
                 this._client.hide_from_window_list?.(window);
-            } else if (!this._behindWindows) {
+            } else if (!behind) {
                 window.make_above();
             }
         } catch (error) {
@@ -304,14 +332,19 @@ export class Engine {
             parts.push(`nakładka ${index}: typ ${window.get_window_type()} warstwa ${window.get_layer?.() ?? '?'} ` +
                 `${r.x},${r.y} ${r.width}×${r.height}`);
         }
+        for (const [window, index] of this._pictures) {
+            const r = window.get_frame_rect();
+            parts.push(`tapeta ${index}: ${r.x},${r.y} ${r.width}×${r.height}`);
+        }
         return parts.join('; ') || 'brak nakładek';
     }
 
     _position(window) {
-        const index = this._overlays.get(window);
+        const picture = this._pictures.get(window);
+        const index = picture ?? this._overlays.get(window);
         if (index === undefined || index < 0 || index >= Main.layoutManager.monitors.length)
             return false;
-        const area = Main.layoutManager.getWorkAreaForMonitor(index);
+        const area = picture === undefined ? Main.layoutManager.getWorkAreaForMonitor(index) : Main.layoutManager.monitors[index];
         const frame = window.get_frame_rect();
         if (frame.x === area.x && frame.y === area.y && frame.width === area.width && frame.height === area.height)
             return false;
@@ -334,7 +367,7 @@ export class Engine {
     }
 
     _positionAll() {
-        for (const window of this._overlays.keys())
+        for (const window of [...this._overlays.keys(), ...this._pictures.keys()])
             this._position(window);
     }
 }

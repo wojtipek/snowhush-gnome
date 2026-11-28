@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use snow_core::geometry::V2;
-use snow_core::simulation::{Pace, SnowSimulation, WindowId, WindowSurface};
+use snowhush_core::geometry::V2;
+use snowhush_core::simulation::{Pace, SnowSimulation, WindowId, WindowSurface};
 
 use crate::damage::Damage;
 use crate::desktop::{Desktop, Monitor, Power, Settings};
@@ -18,17 +18,15 @@ const FRAME_WAIT: Duration = Duration::from_secs(1);
 const IDLE_FPS: u32 = 10;
 const BATTERY_CALM_FPS: u32 = 15;
 const BATTERY_FASTEST_FPS: u32 = 30;
-/// Frames that fail to draw in a row before the drawing surface is made again.
 const RENEW_AFTER: u32 = 3;
-/// How long a display waits after a frame failed to draw before trying again.
 const RETRY: Duration = Duration::from_millis(250);
-/// How often a run of failing frames is written to the log after its first.
 const FAILURE_LOG: Duration = Duration::from_secs(60);
 pub const APP_ID: &str = "org.snowhush.Overlay";
 
 pub struct Screen {
     pub monitor: Monitor,
     pub simulation: SnowSimulation,
+    pub picture: Option<crate::picture::PictureSnow>,
     pub window: WlWindow,
     surface: EGLSurface,
     pub next_due: Instant,
@@ -47,7 +45,6 @@ pub struct Screen {
     postponed_from: Option<Instant>,
     hidden: bool,
     must_draw: bool,
-    /// Frames that failed to draw in a row, and when that was last written to the log.
     failures: u32,
     failure_logged: Option<Instant>,
 }
@@ -66,10 +63,14 @@ impl Screen {
         simulation.ground_settles = settings.ground;
         simulation.set_modes(&settings.modes);
         simulation.falling_opacity = settings.opacity;
+        simulation.picture_frost = settings.wallpaper;
+        simulation.picture_depth = settings.depth;
+        simulation.restore_picture(settings.picture_level as f32 / 1000.0);
         crate::log!("monitor {}: obszar {:?}, skala {}", monitor.index, monitor.area, monitor.scale);
         let mut screen = Screen {
             monitor,
             simulation,
+            picture: None,
             window,
             surface,
             next_due: now,
@@ -137,8 +138,6 @@ impl Screen {
         wayland.destroy_window(self.window);
     }
 
-    /// A frame failed to draw: tries again soon, and makes the drawing surface again when it keeps failing, as it may
-    /// after the laptop wakes up. Written to the log once, then once a minute while it lasts.
     pub fn frame_failed(&mut self, egl: &Egl, error: &str, now: Instant) {
         self.failures += 1;
         if self.failure_logged.is_none_or(|at| now.duration_since(at) >= FAILURE_LOG) {
@@ -146,7 +145,6 @@ impl Screen {
             crate::log!("monitor {}: klatka nieudana, {} z rzędu: {error}", self.monitor.index, self.failures);
         }
         if self.failures.is_multiple_of(RENEW_AFTER) {
-            // One window takes one surface at a time: the old one goes first.
             if !self.surface.is_null() {
                 egl.destroy_surface(std::mem::replace(&mut self.surface, std::ptr::null_mut()));
             }

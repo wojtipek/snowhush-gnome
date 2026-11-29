@@ -76,7 +76,10 @@ class SnowToggle extends QuickMenuToggle {
             this._labels.push([item.label, text]);
         }
         this._mixedItem = new PopupMenu.PopupSwitchMenuItem('Mieszane', settings.get_boolean('mixed'));
-        this._mixedItem.connect('toggled', () => toggleMixed(settings));
+        this._mixedItem.connect('toggled', (_item, state) => {
+            if (settings.get_boolean('mixed') !== state)
+                toggleMixed(settings);
+        });
         modeSection.addMenuItem(this._mixedItem);
         this._labels.push([this._mixedItem.label, 'Mieszane']);
         this.menu.addMenuItem(modeSection);

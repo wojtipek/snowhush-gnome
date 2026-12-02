@@ -85,7 +85,7 @@ fn forget_old(folder: &Path) {
 }
 
 fn shown(path: &Path, placement: &str, fill: [f32; 3], width: u32, height: u32) -> Option<Shown> {
-    let picture = image::open(path).ok()?.to_rgb8();
+    let picture = image::ImageReader::open(path).ok()?.with_guessed_format().ok()?.decode().ok()?.to_rgb8();
     let (pw, ph) = (picture.width() as f32, picture.height() as f32);
     if pw < 1.0 || ph < 1.0 || width == 0 || height == 0 {
         return None;

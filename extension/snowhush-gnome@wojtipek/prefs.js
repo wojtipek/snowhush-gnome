@@ -12,11 +12,14 @@ const HOLIDAYS = [
         ['off', 'Wyłączone'],
     ]],
     ['new-year-days', 'Nowy Rok', [
-        ['season', 'Od 20 grudnia do 8 stycznia'],
+        ['season', 'Od 1 grudnia do 8 stycznia'],
         ['always', 'Zawsze'],
         ['off', 'Wyłączone'],
     ]],
 ];
+
+const STRENGTHS = [0, 25, 50, 75, 100];
+const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 
 const SWITCHES = [
     ['melt', 'Topnienie'],
@@ -81,6 +84,24 @@ export default class SnowhushPreferences extends ExtensionPreferences {
             return {key, choices, names, row};
         });
 
+        const windGroup = new Adw.PreferencesGroup();
+        page.add(windGroup);
+        labels.push([windGroup, 'Wiatr']);
+        const strengths = Gtk.StringList.new(STRENGTHS.map(value => value ? `${value}%` : ''));
+        const strengthRow = new Adw.ComboRow({model: strengths});
+        windGroup.add(strengthRow);
+        labels.push([strengthRow, 'Siła']);
+        const directionRow = new Adw.ComboRow({model: Gtk.StringList.new(ARROWS)});
+        windGroup.add(directionRow);
+        labels.push([directionRow, 'Kierunek']);
+        const randomRow = new Adw.SwitchRow();
+        settings.bind('wind-random', randomRow, 'active', 0);
+        windGroup.add(randomRow);
+        labels.push([randomRow, 'Losowy']);
+        const resetRow = new Adw.ActionRow({activatable: true});
+        windGroup.add(resetRow);
+        labels.push([resetRow, 'Przywróć']);
+
         const languageGroup = new Adw.PreferencesGroup();
         page.add(languageGroup);
         const sorted = [...LANGUAGES].sort(([, a], [, b]) => a.localeCompare(b));
@@ -99,6 +120,8 @@ export default class SnowhushPreferences extends ExtensionPreferences {
             for (const [widget, text] of labels)
                 widget.title = _(text);
             names.splice(0, 1, [_('Automatycznie')]);
+            strengths.splice(0, 1, [_('Bezwietrznie')]);
+            syncWind();
             for (const holiday of holidays) {
                 holiday.names.splice(0, holiday.choices.length, holiday.choices.map(([, text]) => _(text)));
                 syncHoliday(holiday);
@@ -122,6 +145,19 @@ export default class SnowhushPreferences extends ExtensionPreferences {
                 updating = was;
             }
         };
+        const syncWind = () => {
+            const was = updating;
+            updating = true;
+            const strength = settings.get_int('wind');
+            const near = STRENGTHS.reduce((best, value) => Math.abs(value - strength) < Math.abs(best - strength) ? value : best);
+            strengthRow.selected = STRENGTHS.indexOf(near);
+            directionRow.selected = Math.round(settings.get_int('wind-direction') / 45) % ARROWS.length;
+            updating = was;
+            const random = settings.get_boolean('wind-random');
+            strengthRow.sensitive = !random;
+            directionRow.sensitive = !random && strength > 0;
+            resetRow.sensitive = random || strength > 0 || settings.get_int('wind-direction') !== 90;
+        };
         const syncSensitive = () => {
             const behind = settings.get_boolean('behind-windows');
             rows.get('over-windows').sensitive = !behind;
@@ -141,6 +177,21 @@ export default class SnowhushPreferences extends ExtensionPreferences {
             });
             settings.connect(`changed::${holiday.key}`, () => syncHoliday(holiday));
         }
+        strengthRow.connect('notify::selected', () => {
+            if (!updating)
+                settings.set_int('wind', STRENGTHS[strengthRow.selected] ?? 0);
+        });
+        directionRow.connect('notify::selected', () => {
+            if (!updating)
+                settings.set_int('wind-direction', directionRow.selected * 45);
+        });
+        resetRow.connect('activated', () => {
+            settings.set_boolean('wind-random', false);
+            settings.set_int('wind', 0);
+            settings.set_int('wind-direction', 90);
+        });
+        for (const key of ['wind', 'wind-direction', 'wind-random'])
+            settings.connect(`changed::${key}`, syncWind);
         languageRow.connect('notify::selected', () => {
             if (updating)
                 return;

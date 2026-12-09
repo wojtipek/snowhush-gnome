@@ -47,8 +47,9 @@ The settings window (also under the extension in the *Extensions* app) has:
 - **Sharper image**: draws at the full screen resolution instead of the GNOME scale (uses more GPU)
 - **Visibility of what falls**: a slider from 10 to 100%; lower values make what falls more see-through
 - **Halloween**: ghosts made of snow rise out of the drifts, jack-o'-lanterns glow in the snow and the cursor carries a candle. Choose from 30 October to 1 November (default), always, or off. Only with snow
-- **New Year**: a decorated fir with presents stands in the snow, fireworks go up and the garland counts down the last ten seconds at midnight. Choose from 20 December to 8 January (default), always, or off. Only with snow
+- **New Year**: a decorated fir with presents stands in the snow, fireworks go up and the garland counts down the last ten seconds at midnight. Choose from 1 December to 8 January (default), always, or off. Only with snow
 - **Wallpaper depth**: the picture's depth is read once per wallpaper (a few to a dozen or so seconds), flakes fall into it and snowmen walk it for snowball fights (on by default)
+- **Wind**: strength (calm, 25–100%) and one of eight directions; blowing up slows the fall, blowing down speeds it up. **Random** brings a new wind every 45 seconds, **Reset** goes back to calm
 - **Slower after 5 min idle**: after five minutes without mouse or keyboard the snow drops to 10 frames a second, and speeds up again when you're back
 - **Pause when a window hides the snow**: with **Flakes over windows** off (or **Behind windows** on), the snow stops while a window covers the whole screen
 - **Slower on battery**: fewer frames a second when unplugged (15 for calm snowfall, 30 at most)

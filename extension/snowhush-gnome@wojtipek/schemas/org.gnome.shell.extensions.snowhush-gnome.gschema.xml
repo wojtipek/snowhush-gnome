@@ -83,7 +83,7 @@
         <choice value="off"/>
       </choices>
       <default>'season'</default>
-      <summary>Nowy Rok: choinka z prezentami i fajerwerki od 20 grudnia do świtu 8 stycznia, zawsze albo wcale</summary>
+      <summary>Nowy Rok: choinka z prezentami i fajerwerki od 1 grudnia do świtu 8 stycznia, zawsze albo wcale</summary>
     </key>
     <key name="wallpaper" type="b">
       <default>false</default>
@@ -102,6 +102,20 @@
       <range min="0" max="3"/>
       <default>0</default>
       <summary>Ile śnieżek już rzucono (podpowiedź znika po trzech)</summary>
+    </key>
+    <key name="wind" type="i">
+      <range min="0" max="100"/>
+      <default>0</default>
+      <summary>Siła wiatru w procentach (0 = bezwietrznie)</summary>
+    </key>
+    <key name="wind-direction" type="i">
+      <range min="0" max="315"/>
+      <default>90</default>
+      <summary>Kierunek wiatru w stopniach zgodnie z ruchem wskazówek zegara od „w górę” (90 = w prawo)</summary>
+    </key>
+    <key name="wind-random" type="b">
+      <default>false</default>
+      <summary>Wiatr losowy: co 45 sekund nowy</summary>
     </key>
     <key name="idle-slowdown" type="b">
       <default>false</default>

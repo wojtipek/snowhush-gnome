@@ -61,6 +61,8 @@ struct Interfaces {
     wm_base: usize,
     xdg_surface: usize,
     toplevel: usize,
+    seat: usize,
+    pointer: usize,
 }
 
 static FUNCTIONS: OnceLock<Functions> = OnceLock::new();
@@ -252,10 +254,80 @@ unsafe extern "C" fn toplevel_close(data: *mut c_void, _toplevel: Proxy) {
 
 unsafe extern "C" fn toplevel_ignore(_data: *mut c_void, _toplevel: Proxy, _a: i32, _b: i32) {}
 
+#[derive(Default)]
+pub struct Pointer {
+    pointer: Option<Proxy>,
+    over: Option<Proxy>,
+    at: (f32, f32),
+    presses: Vec<(Proxy, f32, f32)>,
+}
+
+const POINTER_CAPABILITY: u32 = 1;
+const BUTTON_LEFT: u32 = 0x110;
+
+unsafe extern "C" fn seat_capabilities(data: *mut c_void, seat: Proxy, capabilities: u32) {
+    let state = unsafe { &mut *(data as *mut Pointer) };
+    if capabilities & POINTER_CAPABILITY != 0 && state.pointer.is_none() {
+        let i = INTERFACES.get().unwrap();
+        unsafe {
+            let pointer = marshal(seat, 0, iface(i.pointer), 0, &mut [arg_o(std::ptr::null_mut())]);
+            if !pointer.is_null() {
+                (f().proxy_add_listener)(pointer, POINTER_LISTENER.0.as_ptr(), data);
+                state.pointer = Some(pointer);
+            }
+        }
+    }
+}
+
+unsafe extern "C" fn seat_name(_data: *mut c_void, _seat: Proxy, _name: *const c_char) {}
+
+unsafe extern "C" fn pointer_enter(data: *mut c_void, _pointer: Proxy, _serial: u32, surface: Proxy, x: i32, y: i32) {
+    let state = unsafe { &mut *(data as *mut Pointer) };
+    state.over = Some(surface);
+    state.at = (x as f32 / 256.0, y as f32 / 256.0);
+}
+
+unsafe extern "C" fn pointer_leave(data: *mut c_void, _pointer: Proxy, _serial: u32, _surface: Proxy) {
+    let state = unsafe { &mut *(data as *mut Pointer) };
+    state.over = None;
+}
+
+unsafe extern "C" fn pointer_motion(data: *mut c_void, _pointer: Proxy, _time: u32, x: i32, y: i32) {
+    let state = unsafe { &mut *(data as *mut Pointer) };
+    state.at = (x as f32 / 256.0, y as f32 / 256.0);
+}
+
+unsafe extern "C" fn pointer_button(data: *mut c_void, _pointer: Proxy, _serial: u32, _time: u32, button: u32, pressed: u32) {
+    let state = unsafe { &mut *(data as *mut Pointer) };
+    if button == BUTTON_LEFT && pressed == 1
+        && let Some(surface) = state.over
+    {
+        state.presses.push((surface, state.at.0, state.at.1));
+    }
+}
+
+unsafe extern "C" fn pointer_axis(_data: *mut c_void, _pointer: Proxy, _time: u32, _axis: u32, _value: i32) {}
+unsafe extern "C" fn pointer_frame(_data: *mut c_void, _pointer: Proxy) {}
+unsafe extern "C" fn pointer_axis_source(_data: *mut c_void, _pointer: Proxy, _source: u32) {}
+unsafe extern "C" fn pointer_axis_stop(_data: *mut c_void, _pointer: Proxy, _time: u32, _axis: u32) {}
+unsafe extern "C" fn pointer_axis_discrete(_data: *mut c_void, _pointer: Proxy, _axis: u32, _discrete: i32) {}
+
 struct Listener(&'static [*const c_void]);
 unsafe impl Sync for Listener {}
 
 static REGISTRY_LISTENER: Listener = Listener(&[registry_global as *const c_void, registry_global_remove as *const c_void]);
+static SEAT_LISTENER: Listener = Listener(&[seat_capabilities as *const c_void, seat_name as *const c_void]);
+static POINTER_LISTENER: Listener = Listener(&[
+    pointer_enter as *const c_void,
+    pointer_leave as *const c_void,
+    pointer_motion as *const c_void,
+    pointer_button as *const c_void,
+    pointer_axis as *const c_void,
+    pointer_frame as *const c_void,
+    pointer_axis_source as *const c_void,
+    pointer_axis_stop as *const c_void,
+    pointer_axis_discrete as *const c_void,
+]);
 static FRAME_LISTENER: Listener = Listener(&[frame_done as *const c_void]);
 static WM_BASE_LISTENER: Listener = Listener(&[wm_base_ping as *const c_void]);
 static XDG_SURFACE_LISTENER: Listener = Listener(&[xdg_surface_configure as *const c_void]);
@@ -275,6 +347,10 @@ pub struct WlWindow {
 }
 
 impl WlWindow {
+    pub fn owns(&self, surface: Proxy) -> bool {
+        self.surface == surface
+    }
+
     pub fn take_configure(&mut self) -> Option<(i32, i32)> {
         let serial = self.events.configure_serial.take()?;
         let mut changed = None;
@@ -350,6 +426,7 @@ pub struct Wayland {
     display: Proxy,
     compositor: Proxy,
     wm_base: Proxy,
+    pointer: Box<Pointer>,
     _globals: Box<Globals>,
     _libs: (Library, Library),
 }
@@ -390,6 +467,8 @@ impl Wayland {
             wm_base,
             xdg_surface,
             toplevel,
+            seat: data("wl_seat_interface")?,
+            pointer: data("wl_pointer_interface")?,
         };
         let _ = FUNCTIONS.set(functions);
         let _ = INTERFACES.set(interfaces);
@@ -417,9 +496,17 @@ impl Wayland {
             let compositor = bind("wl_compositor", i.compositor, 4)?;
             let wm_base = bind("xdg_wm_base", i.wm_base, 3)?;
             (f().proxy_add_listener)(wm_base, WM_BASE_LISTENER.0.as_ptr(), std::ptr::null_mut());
+            let mut pointer = Box::new(Pointer::default());
+            if let Ok(seat) = bind("wl_seat", i.seat, 5) {
+                (f().proxy_add_listener)(seat, SEAT_LISTENER.0.as_ptr(), (&mut *pointer as *mut Pointer).cast());
+            }
             (f().display_roundtrip)(display);
-            Ok(Wayland { display, compositor, wm_base, _globals: globals, _libs: (client, egl) })
+            Ok(Wayland { display, compositor, wm_base, pointer, _globals: globals, _libs: (client, egl) })
         }
+    }
+
+    pub fn take_presses(&mut self) -> Vec<(Proxy, f32, f32)> {
+        std::mem::take(&mut self.pointer.presses)
     }
 
     pub fn display(&self) -> *mut c_void {

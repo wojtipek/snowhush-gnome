@@ -307,6 +307,10 @@ impl PictureSnow {
         self.taking = taking;
     }
 
+    pub fn owns(&self, surface: *mut std::ffi::c_void) -> bool {
+        self.window.owns(surface)
+    }
+
     pub fn reach(&self) -> &[[i32; 4]] {
         &self.taking
     }

@@ -25,6 +25,7 @@ pub enum Command {
     Depth(bool),
     PictureLevel(u32),
     FightThrows(u32),
+    Wind(u32, u32, bool),
     WallpaperPicture(Option<(String, [f32; 3], String)>),
     FightInvite,
     FightJoin(String),
@@ -88,6 +89,10 @@ pub fn parse(line: &str) -> Result<Command, String> {
             ["language", code] => Ok(Command::Language(code.to_string())),
             ["depth", _] => flag(rest.get(1)).map(Command::Depth),
             ["picture-level", value] => value.parse::<u32>().map(|v| Command::PictureLevel(v.min(2000))).map_err(|_| bad()),
+            ["wind", strength, direction, random] => match (strength.parse::<u32>(), direction.parse::<u32>(), *random) {
+                (Ok(s), Ok(d), "0" | "1") => Ok(Command::Wind(s, d, *random == "1")),
+                _ => Err(bad()),
+            },
             ["fight-throws", value] => value.parse::<u32>().map(|v| Command::FightThrows(v.min(3))).map_err(|_| bad()),
             ["halloween", value] => match *value {
                 "season" | "1" => Ok(Command::Halloween(HalloweenDays::Season)),
@@ -201,6 +206,9 @@ mod tests {
 
     #[test]
     fn parses_every_command() {
+        assert_eq!(parse("set wind 50 270 0").unwrap(), Command::Wind(50, 270, false));
+        assert_eq!(parse("set wind 0 90 1").unwrap(), Command::Wind(0, 90, true));
+        assert!(parse("set wind 50 270").is_err());
         assert_eq!(
             parse("monitors 0:0,32,1920,1048,1.25").unwrap(),
             Command::Monitors(vec![Monitor {

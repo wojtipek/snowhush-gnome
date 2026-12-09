@@ -47,8 +47,9 @@ W oknie ustawień (dostępnym też przy rozszerzeniu w aplikacji *Rozszerzenia
 - **Ostrzejszy obraz**: rysowanie w pełnej rozdzielczości ekranu zamiast w skali GNOME (więcej pracy dla karty graficznej)
 - **Widoczność opadów**: suwak od 10 do 100%, przy mniejszych wartościach to, co spada, jest bardziej przezroczyste
 - **Halloween**: z zasp wstają duchy ze śniegu, w śniegu świecą dynie, a kursor niesie świeczkę. Do wyboru: od 30 października do 1 listopada (domyślnie), zawsze albo wyłączone. Działa tylko przy śniegu
-- **Nowy Rok**: w śniegu stoi ubrana choinka z prezentami, lecą fajerwerki, a o północy lampki odliczają ostatnie 10 sekund. Do wyboru: od 20 grudnia do 8 stycznia (domyślnie), zawsze albo wyłączone. Działa tylko przy śniegu
+- **Nowy Rok**: w śniegu stoi ubrana choinka z prezentami, lecą fajerwerki, a o północy lampki odliczają ostatnie 10 sekund. Do wyboru: od 1 grudnia do 8 stycznia (domyślnie), zawsze albo wyłączone. Działa tylko przy śniegu
 - **Głębia tapety**: program szacuje, co na zdjęciu tapety jest blisko, a co daleko (raz na tapetę, kilka do kilkunastu sekund), płatki wpadają w głąb obrazu, a po tapecie chodzą bałwany do bitwy (domyślnie włączone)
+- **Wiatr**: siła (bezwietrznie, 25–100%) i jeden z ośmiu kierunków; wiatr w górę spowalnia opadanie, w dół je przyspiesza. **Losowy** co 45 sekund przynosi nowy wiatr, **Przywróć** wraca do ciszy
 - **Wolniej po 5 min bezczynności**: po pięciu minutach bez ruchu myszą i klawiaturą śnieg zwalnia do 10 klatek na sekundę i przyspiesza, gdy wrócisz
 - **Pauza, gdy okno zasłania śnieg**: przy wyłączonych **Płatkach nad oknami** (albo włączonym **Za oknami**) śnieg staje, gdy okno zasłania cały ekran
 - **Wolniej na baterii**: mniej klatek na sekundę bez zasilacza (15 przy spokojnym padaniu, najwyżej 30)

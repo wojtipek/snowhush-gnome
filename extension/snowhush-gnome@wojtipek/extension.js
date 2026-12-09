@@ -1,5 +1,3 @@
-import Clutter from 'gi://Clutter';
-import Meta from 'gi://Meta';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -54,8 +52,6 @@ export default class SnowhushExtension extends Extension {
 
     disable() {
         this._settings?.disconnectObject(this);
-        global.stage.disconnectObject(this);
-        this._clicks = false;
         if (this._noticeTimeout)
             clearTimeout(this._noticeTimeout);
         this._noticeTimeout = null;
@@ -151,6 +147,7 @@ export default class SnowhushExtension extends Extension {
         this._engine.send(`set new-year ${s.get_string('new-year-days')}`);
         this._sendLanguage();
         this._engine.send(`set fight-throws ${s.get_int('fight-throws')}`);
+        this._sendWind();
         this._engine.send(`set picture-level ${s.get_int('picture-level')}`);
         this._engine.send(`set wallpaper ${s.get_boolean('wallpaper') ? 1 : 0}`);
         this._engine.send(`set depth ${s.get_boolean('depth') ? 1 : 0}`);
@@ -167,6 +164,11 @@ export default class SnowhushExtension extends Extension {
         this._engine.send(`set hint ${_('Kliknij bałwana, żeby rzucić w niego śnieżką')}`);
     }
 
+    _sendWind() {
+        const s = this._settings;
+        this._engine.send(`set wind ${s.get_int('wind')} ${s.get_int('wind-direction')} ${s.get_boolean('wind-random') ? 1 : 0}`);
+    }
+
     _fightAvailable() {
         return !!this._running && this._settings.get_boolean('depth') && this._backdrop?.path() !== null;
     }
@@ -177,25 +179,6 @@ export default class SnowhushExtension extends Extension {
         const available = this._fightAvailable();
         this._indicator.setFight(available, this._fight?.hosting ?? false, this._fight?.inside ?? false,
             this._notice ?? fightText(this._fight?.status ?? []));
-        if (available === !!this._clicks)
-            return;
-        this._clicks = available;
-        if (available)
-            global.stage.connectObject('captured-event', (_stage, event) => this._captured(event), this);
-        else
-            global.stage.disconnectObject(this);
-    }
-
-    _captured(event) {
-        if (event.type() !== Clutter.EventType.BUTTON_PRESS || event.get_button() !== Clutter.BUTTON_PRIMARY)
-            return Clutter.EVENT_PROPAGATE;
-        const [x, y] = event.get_coords();
-        let actor = global.stage.get_event_actor?.(event) ?? global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y);
-        while (actor && !(actor instanceof Meta.WindowActor))
-            actor = actor.get_parent();
-        if (actor && this._engine.isPicture(actor.meta_window))
-            this._engine.send(`click ${Math.round(x)} ${Math.round(y)}`);
-        return Clutter.EVENT_PROPAGATE;
     }
 
     _joinFight() {
@@ -274,6 +257,11 @@ export default class SnowhushExtension extends Extension {
             break;
         case 'new-year-days':
             this._engine.send(`set new-year ${s.get_string('new-year-days')}`);
+            break;
+        case 'wind':
+        case 'wind-direction':
+        case 'wind-random':
+            this._sendWind();
             break;
         case 'wallpaper':
         case 'depth':

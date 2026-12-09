@@ -1,7 +1,8 @@
 use std::collections::HashSet;
 
-use snowhush_core::geometry::Rect;
+use snowhush_core::geometry::{Rect, V2};
 use snowhush_core::simulation::{Mode, WindowSurface};
+use snowhush_core::wind::{self, Wind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HalloweenDays {
@@ -127,6 +128,8 @@ pub struct Settings {
     pub depth: bool,
     pub picture_level: u32,
     pub fight_throws: u32,
+    pub wind: Wind,
+    pub wind_random: bool,
     pub idle_slowdown: bool,
     pub rest_when_hidden: bool,
     pub battery_slowdown: bool,
@@ -134,6 +137,10 @@ pub struct Settings {
 }
 
 impl Settings {
+    pub fn blowing(&self) -> V2 {
+        if self.wind_random { wind::wandering_now() } else { self.wind.vector() }
+    }
+
     pub fn accumulates(&self) -> bool {
         self.ground || self.snow_on_windows || self.wallpaper
     }
@@ -162,6 +169,8 @@ impl Default for Settings {
             depth: true,
             picture_level: 0,
             fight_throws: 0,
+            wind: Wind::CALM,
+            wind_random: false,
             idle_slowdown: false,
             rest_when_hidden: false,
             battery_slowdown: false,

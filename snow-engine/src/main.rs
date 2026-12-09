@@ -252,6 +252,9 @@ fn run(standalone: bool, size: (i32, i32)) -> Result<(), String> {
                 picture.handle_configure(&mut app.renderer, &app.egl);
             }
         }
+        for (surface, x, y) in app.wayland.take_presses() {
+            app.press(surface, x, y);
+        }
         app.tick();
         app.wayland.flush();
     }
@@ -373,6 +376,16 @@ impl App {
                 }
             }
             Command::FightThrows(count) => self.settings.fight_throws = count,
+            Command::Wind(strength, direction, random) => {
+                self.settings.wind = snowhush_core::wind::Wind::new(strength, direction);
+                self.settings.wind_random = random;
+                let blowing = self.settings.blowing();
+                let now = Instant::now();
+                self.screens.iter_mut().for_each(|screen| {
+                    screen.simulation.set_wind(blowing);
+                    screen.wake(now);
+                });
+            }
             Command::WallpaperPicture(found) => {
                 self.wallpaper = found.and_then(|(placement, fill, path)| wallpaper::Wallpaper::new(path.into(), &placement, fill));
                 self.follow_pictures();
@@ -767,25 +780,36 @@ impl App {
         }
     }
 
-    fn click(&mut self, x: f32, y: f32) {
-        let now = Instant::now();
-        for screen in &mut self.screens {
-            let b = screen.monitor.bounds;
-            if x < b.x as f32 || y < b.y as f32 || x >= (b.x + b.width) as f32 || y >= (b.y + b.height) as f32 {
-                continue;
-            }
-            let Some(picture) = &mut screen.picture else { return };
-            let local = (x - b.x as f32, y - b.y as f32);
-            let inside = picture.reach().iter().any(|&[rx, ry, rw, rh]| {
-                local.0 >= rx as f32 && local.1 >= ry as f32 && local.0 < (rx + rw) as f32 && local.1 < (ry + rh) as f32
-            });
-            if inside && picture.click(local, &mut screen.simulation, now) && self.settings.fight_throws < 3 {
-                self.settings.fight_throws += 1;
-                tell(&format!("fight-throws {}", self.settings.fight_throws));
-            }
-            screen.wake(now);
+    fn press(&mut self, surface: *mut std::ffi::c_void, x: f32, y: f32) {
+        let Some(index) = self.screens.iter().position(|screen| screen.picture.as_ref().is_some_and(|picture| picture.owns(surface))) else {
             return;
+        };
+        self.throw_at(index, (x, y));
+    }
+
+    fn click(&mut self, x: f32, y: f32) {
+        let found = self.screens.iter().position(|screen| {
+            let b = screen.monitor.bounds;
+            x >= b.x as f32 && y >= b.y as f32 && x < (b.x + b.width) as f32 && y < (b.y + b.height) as f32
+        });
+        if let Some(index) = found {
+            let b = self.screens[index].monitor.bounds;
+            self.throw_at(index, (x - b.x as f32, y - b.y as f32));
         }
+    }
+
+    fn throw_at(&mut self, index: usize, local: (f32, f32)) {
+        let now = Instant::now();
+        let screen = &mut self.screens[index];
+        let Some(picture) = &mut screen.picture else { return };
+        let inside = picture.reach().iter().any(|&[rx, ry, rw, rh]| {
+            local.0 >= rx as f32 && local.1 >= ry as f32 && local.0 < (rx + rw) as f32 && local.1 < (ry + rh) as f32
+        });
+        if inside && picture.click(local, &mut screen.simulation, now) && self.settings.fight_throws < 3 {
+            self.settings.fight_throws += 1;
+            tell(&format!("fight-throws {}", self.settings.fight_throws));
+        }
+        screen.wake(now);
     }
 
     fn tick(&mut self) {
@@ -807,6 +831,10 @@ impl App {
                 self.light_at = now + Duration::from_secs(60);
                 self.light = light::daylight();
             }
+        }
+        if self.settings.wind_random {
+            let blowing = self.settings.blowing();
+            self.screens.iter_mut().for_each(|screen| screen.simulation.set_wind(blowing));
         }
         if self.desktop.take_started_moving() && self.settings.snow_on_windows {
             self.screens.iter_mut().for_each(|s| s.wake(now));

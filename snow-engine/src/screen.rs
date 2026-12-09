@@ -64,6 +64,7 @@ impl Screen {
         simulation.set_modes(&settings.modes);
         simulation.falling_opacity = settings.opacity;
         simulation.picture_frost = settings.wallpaper;
+        simulation.set_wind(settings.blowing());
         simulation.picture_depth = settings.depth;
         simulation.restore_picture(settings.picture_level as f32 / 1000.0);
         crate::log!("monitor {}: obszar {:?}, skala {}", monitor.index, monitor.area, monitor.scale);

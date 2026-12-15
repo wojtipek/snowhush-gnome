@@ -102,7 +102,7 @@ impl PictureSnow {
             return;
         }
         crate::log!("monitor {}: tapeta {:?}", self.index, wallpaper.as_ref().map(|wallpaper| &wallpaper.path));
-        let other = matches!((&self.wallpaper, &wallpaper), (Some(old), Some(new)) if old.path != new.path);
+        let other = self.wallpaper.is_some() && wallpaper.is_some();
         self.wallpaper = wallpaper;
         self.forget(renderer, simulation);
         if other {

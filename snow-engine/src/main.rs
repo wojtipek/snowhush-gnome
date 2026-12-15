@@ -138,6 +138,7 @@ struct App {
     helper: helper::Helper,
     fonts: helper::Fonts,
     picture_kept_at: Instant,
+    wallpaper_checked_at: Instant,
     hint: String,
     stats: Stats,
     quit: bool,
@@ -179,6 +180,7 @@ fn run(standalone: bool, size: (i32, i32)) -> Result<(), String> {
         helper: helper::Helper::new(),
         fonts: helper::Fonts::default(),
         picture_kept_at: now,
+        wallpaper_checked_at: now,
         hint: String::new(),
         stats: Stats::new(now),
         quit: false,
@@ -676,11 +678,27 @@ impl App {
         self.settings.depth && self.screens.iter().any(|screen| screen.picture.is_some())
     }
 
+    fn check_wallpaper(&mut self, now: Instant) {
+        if now.duration_since(self.wallpaper_checked_at) < Duration::from_secs(2) {
+            return;
+        }
+        self.wallpaper_checked_at = now;
+        let Some(shown) = &self.wallpaper else { return };
+        if let Some(fresh) = wallpaper::Wallpaper::new(shown.path.clone(), &shown.placement, shown.fill)
+            && &fresh != shown
+        {
+            log!("tapeta zmieniona w miejscu: {}", fresh.path.display());
+            self.wallpaper = Some(fresh);
+            self.follow_pictures();
+        }
+    }
+
     fn tick_pictures(&mut self, now: Instant) {
         if !self.screens.iter().any(|screen| screen.picture.is_some()) {
             return;
         }
         self.play(now);
+        self.check_wallpaper(now);
         let (frost, fighting) = (self.settings.wallpaper, self.fights());
         if !fighting {
             self.fonts.let_go();

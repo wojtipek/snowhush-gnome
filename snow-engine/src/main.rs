@@ -295,6 +295,7 @@ impl App {
                 if list != self.desktop.windows {
                     self.desktop.windows = list;
                     self.desktop.generation += 1;
+                    self.screens.iter_mut().for_each(|screen| screen.wake(now));
                 }
             }
             Command::Elsewhere(ids) => self.desktop.elsewhere = ids.into_iter().collect(),

@@ -261,6 +261,16 @@ mod tests {
     }
 
     #[test]
+    fn decodes_the_snow_grain() {
+        let picture = decode(snowhush_core::grain::PICTURE).unwrap();
+        assert_eq!((picture.width, picture.height), (1024, 256));
+        let (half, width, height) = snowhush_core::grain::halved(&picture.pixels, 1024, 256);
+        assert_eq!((half.len(), width, height), (512 * 128 * 4, 512, 128));
+        let average = half.chunks_exact(4).map(|p| p[1] as u64).sum::<u64>() / (512 * 128);
+        assert!((average as i64 - snowhush_core::grain::AVERAGE[1] as i64).abs() < 12, "{average}");
+    }
+
+    #[test]
     fn inflates_stored_and_fixed_blocks() {
         assert_eq!(inflate(&[0x01, 0x03, 0x00, 0xfc, 0xff, b'a', b'b', b'c']).unwrap(), b"abc");
         assert_eq!(inflate(&[0x4b, 0x4c, 0x4a, 0x06, 0x00]).unwrap(), b"abc");

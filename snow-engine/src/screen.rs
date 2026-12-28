@@ -16,6 +16,8 @@ pub const AWAY: V2 = V2::new(-10_000.0, -10_000.0);
 const REST: Duration = Duration::from_secs(1);
 const FRAME_WAIT: Duration = Duration::from_secs(1);
 const IDLE_FPS: u32 = 10;
+const FOLLOWING_FPS: u32 = 240;
+const FOLLOWING: Duration = Duration::from_millis(300);
 const BATTERY_CALM_FPS: u32 = 15;
 const BATTERY_FASTEST_FPS: u32 = 30;
 const RENEW_AFTER: u32 = 3;
@@ -61,6 +63,7 @@ impl Screen {
         simulation.thaws = settings.melt;
         simulation.accumulates = settings.accumulates();
         simulation.ground_settles = settings.ground;
+        simulation.ground_at_edge = monitor.ground_at_edge();
         simulation.set_modes(&settings.modes);
         simulation.falling_opacity = settings.opacity;
         simulation.picture_frost = settings.wallpaper;
@@ -104,6 +107,7 @@ impl Screen {
         let size = (monitor.area.width, monitor.area.height);
         self.window.set_fallback_size(size);
         crate::log!("monitor {}: nowy obszar {:?}, skala {}", monitor.index, monitor.area, monitor.scale);
+        self.simulation.ground_at_edge = monitor.ground_at_edge();
         self.monitor = monitor;
         self.apply_sharpness(settings.sharp);
     }
@@ -281,6 +285,9 @@ impl Screen {
         };
         if settings.idle_slowdown && desktop.idle {
             rate = rate.min(IDLE_FPS);
+        }
+        if settings.snow_on_windows && (desktop.moving || now.duration_since(self.windows_changed_at) < FOLLOWING) {
+            rate = FOLLOWING_FPS;
         }
         self.next_due = now + Duration::from_secs_f64(1.0 / rate as f64);
         if self.simulation.is_empty() {

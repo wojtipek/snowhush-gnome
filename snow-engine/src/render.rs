@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::ffi::{CString, c_void};
 use std::mem::size_of;
 
+use snowhush_core::grain;
 use snowhush_core::geometry::V2;
 use snowhush_core::halloween::{self, PUMPKIN_ASPECT, PUMPKIN_CANDLE, SIGN_CAPTIONS};
 use snowhush_core::simulation::{BOUGH_SEGMENTS, COLUMN_WIDTH, PumpkinSprite, SnowSimulation, Sprite, TREE_HEIGHT, TreePiece, spark_pieces};
@@ -34,6 +35,7 @@ const DROP: &str = include_str!("shaders/drop.glsl");
 const LEAVES: &str = include_str!("shaders/leaves.glsl");
 const LITTER: &str = include_str!("shaders/litter.glsl");
 const TREE: &str = include_str!("shaders/tree.glsl");
+const CRUMBS: &str = include_str!("shaders/crumbs.glsl");
 const BOUGH_VERTEX: &str = include_str!("shaders/bough.vert");
 const BOUGH_FRAGMENT: &str = include_str!("shaders/bough.frag");
 const DECOR_VERTEX: &str = include_str!("shaders/decor.vert");
@@ -44,6 +46,7 @@ const NEEDLES: [&[u8]; 3] =
     [include_bytes!("../assets/tree/needles-0.png"), include_bytes!("../assets/tree/needles-1.png"), include_bytes!("../assets/tree/needles-2.png")];
 const TREE_UNIFORMS: [&str; 11] = ["viewSize", "shake", "time", "light", "shadowTint", "bulbCount", "bulbs", "panel", "needles", "masks", "maskCount"];
 const AIR_UNIT: u32 = 5;
+const SNOW_UNIT: u32 = 6;
 const FADE_VERTEX: &str = "#version 300 es
 void main() {
     gl_Position = vec4(float(gl_VertexID & 1) * 2.0 - 1.0, float(gl_VertexID >> 1) * 2.0 - 1.0, 0.0, 1.0);
@@ -63,6 +66,7 @@ fn included(source: &str) -> String {
         .replace("#include \"leaves.glsl\"", LEAVES)
         .replace("#include \"litter.glsl\"", LITTER)
         .replace("#include \"tree.glsl\"", TREE)
+        .replace("#include \"crumbs.glsl\"", CRUMBS)
 }
 
 const SIGNS: [&[u8]; SIGN_CAPTIONS.len()] = [
@@ -126,6 +130,7 @@ pub struct Frame {
 
 pub struct Renderer {
     pub gl: Gl,
+    snow_texture: u32,
     sprite: Program,
     pile: Program,
     sign: Program,
@@ -166,7 +171,7 @@ impl Renderer {
                 &gl,
                 SPRITE_VERTEX,
                 &included(SPRITE_FRAGMENT),
-                &["viewSize", "scale", "time", "light", "shadowTint", "rim", "lantern", "pumpkins", "shake", "panel", "masks", "maskCount", "autumn", "blossom", "wilt", "glass", "field", "air"],
+                &["viewSize", "scale", "time", "light", "shadowTint", "rim", "lantern", "pumpkins", "shake", "panel", "masks", "maskCount", "autumn", "blossom", "wilt", "glass", "field", "air", "snow"],
             )?;
             let field =
                 program(&gl, SPRITE_VERTEX, &included(FIELD_FRAGMENT), &["viewSize", "scale", "time", "lantern", "pumpkins", "shake", "panel", "field", "glass", "air"])?;
@@ -204,6 +209,8 @@ impl Renderer {
                     "blossom",
                     "wilt",
                     "drift",
+                    "behindGlass",
+                    "snow",
                 ],
             )?;
             let sign = program(
@@ -277,8 +284,10 @@ impl Renderer {
             (gl.TexParameteri)(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, gl::CLAMP_TO_EDGE);
 
             check(&gl, "przygotowanie")?;
+            let snow_texture = snow_grain(&gl);
             Ok(Renderer {
                 gl,
+                snow_texture,
                 sprite,
                 pile,
                 sign,
@@ -525,21 +534,26 @@ impl Renderer {
                 } else {
                     (gl.TexSubImage2D)(gl::TEXTURE_2D, 0, 0, 0, HEIGHTS_WIDTH, rows, gl::RED, gl::FLOAT, self.heights.as_ptr().cast());
                 }
+                (gl.ActiveTexture)(gl::TEXTURE0 + SNOW_UNIT);
+                (gl.BindTexture)(gl::TEXTURE_2D, self.snow_texture);
+                (gl.ActiveTexture)(gl::TEXTURE0);
                 let p = &self.pile;
                 (gl.UseProgram)(p.id);
                 (gl.BindVertexArray)(self.empty_vao);
                 common(p);
                 (gl.Uniform1i)(p.at("heights"), 0);
+                (gl.Uniform1i)(p.at("snow"), SNOW_UNIT as i32);
                 (gl.Uniform1f)(p.at("columnWidth"), COLUMN_WIDTH);
                 (gl.Uniform4fv)(p.at("garland"), 3, garland.as_ptr());
                 (gl.Uniform4fv)(p.at("garlandColors"), 3, garland_colors.as_ptr());
                 for pile in &piles {
                     let occluders = pile.occluders.len().min(MAX_OCCLUDERS);
                     (gl.Uniform1i)(p.at("columnCount"), pile.count as i32);
-                    (gl.Uniform1f)(p.at("pileTop"), pile.top + 2.0);
+                    (gl.Uniform1f)(p.at("pileTop"), pile.top + grain::REACH);
                     (gl.Uniform1f)(p.at("pileBottom"), pile.bottom);
                     (gl.Uniform2f)(p.at("origin"), pile.origin.x, pile.origin.y);
                     (gl.Uniform1f)(p.at("drift"), pile.drift);
+                    (gl.Uniform1f)(p.at("behindGlass"), if pile.behind_glass { 1.0 } else { 0.0 });
                     (gl.Uniform1i)(p.at("heightOffset"), pile.offset as i32);
                     (gl.Uniform1i)(p.at("occluderCount"), occluders as i32);
                     if occluders > 0 {
@@ -604,6 +618,7 @@ impl Renderer {
                 (gl.Uniform1f)(p.at("glass"), if field.is_some() { 1.0 } else { 0.0 });
                 (gl.Uniform1f)(p.at("field"), 0.0);
                 (gl.Uniform1i)(p.at("air"), AIR_UNIT as i32);
+                (gl.Uniform1i)(p.at("snow"), SNOW_UNIT as i32);
                 (gl.DrawArraysInstanced)(gl::TRIANGLE_STRIP, 0, 4, sprites as i32);
                 if let Some((texture, _)) = field {
                     let p = &self.glass;
@@ -937,4 +952,29 @@ unsafe fn program(gl: &Gl, vertex: &str, fragment: &str, names: &[&'static str])
             .collect();
         Ok(Program { id, uniforms })
     }
+}
+
+fn snow_grain(gl: &Gl) -> u32 {
+    let (pixels, width, height) = match png::decode(grain::PICTURE) {
+        Ok(picture) => grain::halved(&picture.pixels, picture.width as usize, picture.height as usize),
+        Err(_) => (grain::AVERAGE.to_vec(), 1, 1),
+    };
+    let mut texture = 0;
+    unsafe {
+        (gl.GenTextures)(1, &mut texture);
+        (gl.ActiveTexture)(gl::TEXTURE0 + SNOW_UNIT);
+        (gl.BindTexture)(gl::TEXTURE_2D, texture);
+        for (parameter, value) in [
+            (gl::TEXTURE_MIN_FILTER, gl::LINEAR),
+            (gl::TEXTURE_MAG_FILTER, gl::LINEAR),
+            (gl::TEXTURE_WRAP_S, gl::REPEAT),
+            (gl::TEXTURE_WRAP_T, gl::REPEAT),
+        ] {
+            (gl.TexParameteri)(gl::TEXTURE_2D, parameter, value as i32);
+        }
+        (gl.PixelStorei)(gl::UNPACK_ALIGNMENT, 4);
+        (gl.TexImage2D)(gl::TEXTURE_2D, 0, gl::RGBA8 as i32, width as i32, height as i32, 0, gl::RGBA, gl::UNSIGNED_BYTE, pixels.as_ptr().cast());
+        (gl.ActiveTexture)(gl::TEXTURE0);
+    }
+    texture
 }

@@ -6,6 +6,8 @@ trap 'rm -rf "$TMP"' EXIT
 git clone -q --depth 1 https://github.com/mbezruchko/Snowhush "$TMP/upstream"
 rm -rf "$ROOT/snow-core/src"
 cp -r "$TMP/upstream/core/src" "$ROOT/snow-core/src"
+rm -rf "$ROOT/snow-core/assets"
+cp -r "$TMP/upstream/core/assets" "$ROOT/snow-core/assets"
 rm -rf "$ROOT/locales"
 cp -r "$TMP/upstream/locales" "$ROOT/locales"
 for crate in depth net; do

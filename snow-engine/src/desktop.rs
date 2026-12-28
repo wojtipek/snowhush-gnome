@@ -43,6 +43,12 @@ pub struct Monitor {
     pub shelf: i32,
 }
 
+impl Monitor {
+    pub fn ground_at_edge(&self) -> bool {
+        self.shelf <= 0 && self.area.y + self.area.height >= self.bounds.y + self.bounds.height
+    }
+}
+
 pub fn walls(monitor: &Monitor, all: &[Monitor]) -> (bool, bool) {
     let (area, b) = (monitor.area, monitor.bounds);
     let beside = |x: i32, left_edge: bool| {

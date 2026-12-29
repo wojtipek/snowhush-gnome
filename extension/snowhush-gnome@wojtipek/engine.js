@@ -4,6 +4,7 @@ import Meta from 'gi://Meta';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+const PIPE_ATOMIC = 4096;
 const TITLE_PATTERN = /^snowhush-overlay-(\d+)$/;
 const PICTURE_PATTERN = /^snowhush-wallpaper-(\d+)$/;
 const APP_ID = 'org.snowhush.Overlay';
@@ -220,8 +221,22 @@ export class Engine {
             return;
         const text = `${this._queue.map(entry => entry.line).join('\n')}\n`;
         this._queue = [];
+        const stdin = this._stdin;
+        let data = this._encoder.encode(text);
+        if (data.length <= PIPE_ATOMIC && stdin.can_poll?.() && stdin.is_writable()) {
+            try {
+                data = data.subarray(stdin.write_nonblocking(data, null));
+            } catch (error) {
+                if (!error.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.WOULD_BLOCK)) {
+                    log(`błąd zapisu do silnika: ${error.message}`);
+                    return;
+                }
+            }
+            if (data.length === 0)
+                return;
+        }
         this._writing = true;
-        this._write(this._stdin, this._encoder.encode(text));
+        this._write(stdin, data);
     }
 
     _write(stdin, data) {

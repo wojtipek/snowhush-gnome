@@ -36,6 +36,7 @@ pub struct Screen {
     idle_frames: u32,
     surfaces: Vec<WindowSurface>,
     windows_seen: u64,
+    committed_at: Option<Instant>,
     windows_changed_at: Instant,
     covered: bool,
     opacity: f32,
@@ -82,6 +83,7 @@ impl Screen {
             idle_frames: 0,
             surfaces: Vec::new(),
             windows_seen: 0,
+            committed_at: None,
             windows_changed_at: now,
             covered: false,
             opacity: 1.0,
@@ -176,15 +178,15 @@ impl Screen {
         }
     }
 
-    pub fn check_frame_callback(&mut self) -> bool {
+    pub fn check_frame_callback(&mut self) -> Option<Duration> {
         if self.waiting_since.is_some() && !self.window.frame_pending() {
             self.waiting_since = None;
             if let Some(planned) = self.postponed_from.take() {
                 self.next_due = planned;
             }
-            return true;
+            return Some(self.committed_at.take().map_or(Duration::ZERO, |at| at.elapsed()));
         }
-        false
+        None
     }
 
     pub fn waiting(&self) -> bool {
@@ -331,6 +333,7 @@ impl Screen {
         self.window.request_frame();
         egl.swap_damaged(self.surface, rects.as_deref())?;
         self.waiting_since = Some(now);
+        self.committed_at = Some(Instant::now());
         self.damaged = self.damage.last_fraction;
         Ok(true)
     }

@@ -23,6 +23,12 @@ globalThis.makeProcess = () => {
             pendingWrites.push(() => cb(stdin, n));
         },
         write_bytes_finish(n) { return n; },
+        can_poll() { return !!globalThis.pollable; },
+        is_writable() { return true; },
+        write_nonblocking(data) {
+            written.push(new TextDecoder().decode(data));
+            return data.length;
+        },
         close_async(p, c, cb) { stdin.closed = true; cb(stdin, null); },
         close_finish() {},
     };
@@ -124,6 +130,18 @@ assert.ok(lines.includes('cursor 100 200'));
 
 display.emit('grab-op-begin');
 lines = sent();
+globalThis.pollable = true;
+globalThis.existingFiles = new Set(['/tmp/snowhush-pomiar']);
+const pending = pendingWrites.length;
+front.rect = {x: 310, y: 105, width: 400, height: 300};
+front.emit('position-changed');
+runLaters();
+assert.equal(pendingWrites.length, pending, 'zapis od razu, bez czekania na pętlę');
+const direct = written.join('').split('\n').filter(Boolean);
+written.length = 0;
+assert.ok(direct[0].startsWith('stamp ') && direct[1].startsWith('windows 1 '), `pomiar przed oknami: ${direct}`);
+globalThis.pollable = false;
+globalThis.existingFiles = new Set();
 assert.ok(lines.some(l => l.startsWith('windows 1 ')), 'początek przeciągania');
 front.rect = {x: 320, y: 110, width: 400, height: 300};
 front.emit('position-changed');

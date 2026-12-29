@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 const LEAD: f32 = 0.016;
+const LEAD_RANGE: (f32, f32) = (0.004, 0.04);
 const EXPECTED: f32 = 0.02;
 const STILL_AFTER: Duration = Duration::from_millis(60);
 const MAX_SPEED: f32 = 6000.0;
@@ -222,6 +223,7 @@ pub struct Desktop {
     reported: Vec<Window>,
     reported_at: Option<Instant>,
     speeds: HashMap<u64, (f32, f32)>,
+    lead: f32,
     pub elsewhere: HashSet<u64>,
     pub generation: u64,
     pub moving: bool,
@@ -256,6 +258,13 @@ impl Desktop {
         self.predict(now);
     }
 
+    pub fn presented_after(&mut self, delay: Duration) {
+        let seconds = delay.as_secs_f32();
+        if seconds > LEAD_RANGE.0 && seconds < 0.1 {
+            self.lead = (self.lead * 0.9 + seconds * 0.1).clamp(LEAD_RANGE.0, LEAD_RANGE.1);
+        }
+    }
+
     pub fn predicting(&self) -> bool {
         !self.speeds.is_empty()
     }
@@ -267,7 +276,7 @@ impl Desktop {
         }
         let waited = since.as_secs_f32().min(STILL_AFTER.as_secs_f32());
         let trust = 1.0 - ((waited - EXPECTED) / (STILL_AFTER.as_secs_f32() - EXPECTED)).clamp(0.0, 1.0);
-        let ahead = (waited + LEAD) * trust;
+        let ahead = (waited + self.lead) * trust;
         let windows: Vec<Window> = self
             .reported
             .iter()
@@ -288,6 +297,7 @@ impl Desktop {
             reported: Vec::new(),
             reported_at: None,
             speeds: HashMap::new(),
+            lead: LEAD,
             elsewhere: HashSet::new(),
             generation: 0,
             moving: false,

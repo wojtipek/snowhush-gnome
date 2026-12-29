@@ -882,7 +882,8 @@ impl App {
         let power = self.power();
         self.measure.check(now);
         for screen in self.screens.iter_mut() {
-            if screen.check_frame_callback() {
+            if let Some(delay) = screen.check_frame_callback() {
+                self.desktop.presented_after(delay);
                 self.measure.shown();
             }
         }

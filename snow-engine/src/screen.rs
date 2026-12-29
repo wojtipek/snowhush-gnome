@@ -17,6 +17,7 @@ const REST: Duration = Duration::from_secs(1);
 const FRAME_WAIT: Duration = Duration::from_secs(1);
 const IDLE_FPS: u32 = 10;
 const FOLLOWING_FPS: u32 = 240;
+const QUICK_RENDER: Duration = Duration::from_millis(4);
 const FOLLOWING: Duration = Duration::from_millis(300);
 const BATTERY_CALM_FPS: u32 = 15;
 const BATTERY_FASTEST_FPS: u32 = 30;
@@ -37,6 +38,8 @@ pub struct Screen {
     surfaces: Vec<WindowSurface>,
     windows_seen: u64,
     committed_at: Option<Instant>,
+    reports_seen: u64,
+    render_time: Duration,
     windows_changed_at: Instant,
     covered: bool,
     opacity: f32,
@@ -84,6 +87,8 @@ impl Screen {
             surfaces: Vec::new(),
             windows_seen: 0,
             committed_at: None,
+            reports_seen: 0,
+            render_time: Duration::from_millis(16),
             windows_changed_at: now,
             covered: false,
             opacity: 1.0,
@@ -246,8 +251,10 @@ impl Screen {
             return Ok(false);
         }
 
+        let fresh_report = desktop.moving && desktop.reports != self.reports_seen && self.render_time < QUICK_RENDER;
+        self.reports_seen = desktop.reports;
         if let Some(since) = self.waiting_since {
-            if now.duration_since(since) < FRAME_WAIT {
+            if !fresh_report && now.duration_since(since) < FRAME_WAIT {
                 self.postponed_from = Some(self.postponed_from.map_or(self.next_due, |p| p.min(self.next_due)));
                 self.next_due = since + FRAME_WAIT;
                 return Ok(false);
@@ -333,7 +340,9 @@ impl Screen {
         self.window.request_frame();
         egl.swap_damaged(self.surface, rects.as_deref())?;
         self.waiting_since = Some(now);
-        self.committed_at = Some(Instant::now());
+        let committed = Instant::now();
+        self.render_time = committed.duration_since(now);
+        self.committed_at = Some(committed);
         self.damaged = self.damage.last_fraction;
         Ok(true)
     }

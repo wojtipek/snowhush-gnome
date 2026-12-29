@@ -224,6 +224,7 @@ pub struct Desktop {
     reported_at: Option<Instant>,
     speeds: HashMap<u64, (f32, f32)>,
     lead: f32,
+    pub reports: u64,
     pub elsewhere: HashSet<u64>,
     pub generation: u64,
     pub moving: bool,
@@ -253,6 +254,7 @@ impl Desktop {
             }
         }
         self.speeds = speeds;
+        self.reports += 1;
         self.reported = list;
         self.reported_at = Some(now);
         self.predict(now);
@@ -298,6 +300,7 @@ impl Desktop {
             reported_at: None,
             speeds: HashMap::new(),
             lead: LEAD,
+            reports: 0,
             elsewhere: HashSet::new(),
             generation: 0,
             moving: false,

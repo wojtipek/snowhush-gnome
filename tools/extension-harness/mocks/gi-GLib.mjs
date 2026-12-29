@@ -6,8 +6,6 @@ const GLib = {
     source_remove(id) { globalThis.sources?.delete(id); },
     SOURCE_CONTINUE: true,
     get_monotonic_time() { return Date.now() * 1000; },
-    FileTest: {EXISTS: 16},
-    file_test(path) { return (globalThis.existingFiles ?? new Set()).has(path); },
     get_language_names() { return ['pl_PL.UTF-8', 'pl_PL', 'pl.UTF-8', 'pl', 'C']; },
 };
 export default GLib;

@@ -14,7 +14,6 @@ pub enum Command {
     Ground(bool),
     Melt(bool),
     SnowOnWindows(bool),
-    Stamp(i64, i64),
     Drag(Option<u64>),
     StickerOn(u64),
     OverWindows(bool),
@@ -71,10 +70,6 @@ pub fn parse(line: &str) -> Result<Command, String> {
         "sticker" => match rest.first().and_then(|v| v.parse::<u64>().ok()) {
             Some(id) => Ok(Command::StickerOn(id)),
             None => Err(bad()),
-        },
-        "stamp" => match (rest.first().and_then(|v| v.parse().ok()), rest.get(1).and_then(|v| v.parse().ok())) {
-            (Some(moved), Some(sent)) => Ok(Command::Stamp(moved, sent)),
-            _ => Err(bad()),
         },
         "elsewhere" => rest.iter().map(|id| id.parse().map_err(|_| bad())).collect::<Result<_, _>>().map(Command::Elsewhere),
         "workspace" => Ok(Command::Workspace),

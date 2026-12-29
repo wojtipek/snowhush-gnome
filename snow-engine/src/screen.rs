@@ -199,10 +199,6 @@ impl Screen {
         None
     }
 
-    pub fn waiting(&self) -> bool {
-        self.waiting_since.is_some()
-    }
-
     pub fn wake(&mut self, now: Instant) {
         self.next_due = self.next_due.min(now);
     }

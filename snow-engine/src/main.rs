@@ -5,7 +5,6 @@ mod ffi;
 mod gl;
 mod helper;
 mod light;
-mod measure;
 mod sticker;
 mod picture;
 mod png;
@@ -140,7 +139,6 @@ struct App {
     helper: helper::Helper,
     fonts: helper::Fonts,
     picture_kept_at: Instant,
-    measure: measure::Measure,
     wallpaper_checked_at: Instant,
     hint: String,
     stats: Stats,
@@ -183,7 +181,6 @@ fn run(standalone: bool, size: (i32, i32)) -> Result<(), String> {
         helper: helper::Helper::new(),
         fonts: helper::Fonts::default(),
         picture_kept_at: now,
-        measure: measure::Measure::default(),
         wallpaper_checked_at: now,
         hint: String::new(),
         stats: Stats::new(now),
@@ -291,7 +288,6 @@ impl App {
         let cursor_only = matches!(command, Command::Cursor(_));
         match command {
             Command::Monitors(monitors) => self.sync_screens(monitors),
-            Command::Stamp(moved, sent) => self.measure.stamp(moved, sent),
             Command::Drag(id) => self.drag(id),
             Command::StickerOn(id) => {
                 for screen in self.screens.iter_mut() {
@@ -305,14 +301,9 @@ impl App {
                 if moving && !self.desktop.moving {
                     self.desktop.started_moving = true;
                 }
-                if !moving && self.desktop.moving {
-                    self.measure.finish();
-                }
                 self.desktop.moving = moving;
                 let generation = self.desktop.generation;
-                let waited = self.screens.iter().any(Screen::waiting);
                 self.desktop.report(moving, list, now);
-                self.measure.received(self.desktop.generation, waited);
                 if self.desktop.generation != generation {
                     self.screens.iter_mut().for_each(|screen| screen.wake(now));
                 }
@@ -918,11 +909,9 @@ impl App {
         }
         let tolerance = Duration::from_millis(2);
         let power = self.power();
-        self.measure.check(now);
         for screen in self.screens.iter_mut() {
             if let Some(delay) = screen.check_frame_callback() {
                 self.desktop.presented_after(delay);
-                self.measure.shown();
             }
         }
         if self.desktop.predicting() {
@@ -939,12 +928,8 @@ impl App {
         }
         for screen in self.screens.iter_mut().filter(|s| s.next_due <= now + tolerance) {
             let began = Instant::now();
-            let began_us = if self.measure.on() { measure::now_us() } else { 0 };
             match screen.frame(&mut self.renderer, &self.egl, &self.desktop, &self.settings, power, (self.light, self.night), time, now) {
                 Ok(drew) => {
-                    if drew && self.measure.on() {
-                        self.measure.drew(self.desktop.generation, began_us);
-                    }
                     screen.frame_succeeded();
                     self.stats.frame(drew, began.elapsed(), screen.simulation.sprite_count(), screen.damaged);
                 }

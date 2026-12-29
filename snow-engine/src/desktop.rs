@@ -1,4 +1,10 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+
+const LEAD: f32 = 0.016;
+const EXPECTED: f32 = 0.02;
+const STILL_AFTER: Duration = Duration::from_millis(60);
+const MAX_SPEED: f32 = 6000.0;
 
 use snowhush_core::geometry::{Rect, V2};
 use snowhush_core::simulation::{Mode, WindowSurface};
@@ -66,6 +72,25 @@ mod cover_tests {
 
     fn window(id: u64, x: i32, y: i32, width: i32, height: i32) -> Window {
         Window { id, x, y, width, height, flags: 0 }
+    }
+
+    #[test]
+    fn a_dragged_window_is_drawn_where_it_is_heading_and_settles_when_it_stops() {
+        let mut desktop = Desktop::new();
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        desktop.report(true, vec![window(7, 100, 200, 400, 300)], at(0));
+        assert_eq!(desktop.windows[0].x, 100);
+        desktop.report(true, vec![window(7, 116, 200, 400, 300)], at(16));
+        let led = desktop.windows[0].x;
+        assert!(led > 116 && led <= 140, "{led}");
+        desktop.predict(at(24));
+        assert!(desktop.windows[0].x > led);
+        desktop.predict(at(120));
+        assert_eq!(desktop.windows[0].x, 116, "stoi w miejscu");
+        assert!(!desktop.predicting());
+        desktop.report(false, vec![window(7, 130, 200, 400, 300)], at(130));
+        assert_eq!(desktop.windows[0].x, 130, "po puszczeniu bez przewidywania");
     }
 
     #[test]
@@ -194,6 +219,9 @@ pub enum Power {
 
 pub struct Desktop {
     pub windows: Vec<Window>,
+    reported: Vec<Window>,
+    reported_at: Option<Instant>,
+    speeds: HashMap<u64, (f32, f32)>,
     pub elsewhere: HashSet<u64>,
     pub generation: u64,
     pub moving: bool,
@@ -207,9 +235,59 @@ pub struct Desktop {
 }
 
 impl Desktop {
+    pub fn report(&mut self, moving: bool, list: Vec<Window>, now: Instant) {
+        let since = self.reported_at.map(|at| now.duration_since(at).as_secs_f32());
+        let mut speeds = HashMap::new();
+        if moving && let Some(since) = since.filter(|&s| s > 0.002 && s < 0.1) {
+            for window in &list {
+                let Some(old) = self.reported.iter().find(|w| w.id == window.id) else { continue };
+                if (old.width, old.height) != (window.width, window.height) {
+                    continue;
+                }
+                let measured = ((window.x - old.x) as f32 / since, (window.y - old.y) as f32 / since);
+                let previous = self.speeds.get(&window.id).copied().unwrap_or(measured);
+                let blend = |a: f32, b: f32| (a * 0.6 + b * 0.4).clamp(-MAX_SPEED, MAX_SPEED);
+                speeds.insert(window.id, (blend(measured.0, previous.0), blend(measured.1, previous.1)));
+            }
+        }
+        self.speeds = speeds;
+        self.reported = list;
+        self.reported_at = Some(now);
+        self.predict(now);
+    }
+
+    pub fn predicting(&self) -> bool {
+        !self.speeds.is_empty()
+    }
+
+    pub fn predict(&mut self, now: Instant) {
+        let since = self.reported_at.map_or(Duration::MAX, |at| now.duration_since(at));
+        if since > STILL_AFTER {
+            self.speeds.clear();
+        }
+        let waited = since.as_secs_f32().min(STILL_AFTER.as_secs_f32());
+        let trust = 1.0 - ((waited - EXPECTED) / (STILL_AFTER.as_secs_f32() - EXPECTED)).clamp(0.0, 1.0);
+        let ahead = (waited + LEAD) * trust;
+        let windows: Vec<Window> = self
+            .reported
+            .iter()
+            .map(|window| match self.speeds.get(&window.id) {
+                Some(&(vx, vy)) => Window { x: window.x + (vx * ahead).round() as i32, y: window.y + (vy * ahead).round() as i32, ..window.clone() },
+                None => window.clone(),
+            })
+            .collect();
+        if windows != self.windows {
+            self.windows = windows;
+            self.generation += 1;
+        }
+    }
+
     pub fn new() -> Desktop {
         Desktop {
             windows: Vec::new(),
+            reported: Vec::new(),
+            reported_at: None,
+            speeds: HashMap::new(),
             elsewhere: HashSet::new(),
             generation: 0,
             moving: false,

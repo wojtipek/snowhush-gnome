@@ -292,9 +292,9 @@ impl App {
                     self.desktop.started_moving = true;
                 }
                 self.desktop.moving = moving;
-                if list != self.desktop.windows {
-                    self.desktop.windows = list;
-                    self.desktop.generation += 1;
+                let generation = self.desktop.generation;
+                self.desktop.report(moving, list, now);
+                if self.desktop.generation != generation {
                     self.screens.iter_mut().for_each(|screen| screen.wake(now));
                 }
             }
@@ -872,6 +872,9 @@ impl App {
         let tolerance = Duration::from_millis(2);
         let power = self.power();
         self.screens.iter_mut().for_each(Screen::check_frame_callback);
+        if self.desktop.predicting() {
+            self.desktop.predict(now);
+        }
         self.tick_pictures(now);
         if self.screens.len() > 1 {
             self.hand_over(now);

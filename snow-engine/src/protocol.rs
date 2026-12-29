@@ -14,6 +14,7 @@ pub enum Command {
     Ground(bool),
     Melt(bool),
     SnowOnWindows(bool),
+    Stamp(i64, i64),
     OverWindows(bool),
     CalmFps(u32),
     Sharp(bool),
@@ -61,6 +62,10 @@ pub fn parse(line: &str) -> Result<Command, String> {
             let list = rest.iter().skip(1).map(|entry| parse_window(entry).ok_or_else(bad)).collect::<Result<_, _>>()?;
             Ok(Command::Windows { moving, list })
         }
+        "stamp" => match (rest.first().and_then(|v| v.parse().ok()), rest.get(1).and_then(|v| v.parse().ok())) {
+            (Some(moved), Some(sent)) => Ok(Command::Stamp(moved, sent)),
+            _ => Err(bad()),
+        },
         "elsewhere" => rest.iter().map(|id| id.parse().map_err(|_| bad())).collect::<Result<_, _>>().map(Command::Elsewhere),
         "workspace" => Ok(Command::Workspace),
         "slide" => rest.first().and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite()).map(Command::Slide).ok_or_else(bad),

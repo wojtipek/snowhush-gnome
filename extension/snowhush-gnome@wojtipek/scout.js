@@ -6,6 +6,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {groundArea} from './engine.js';
 
+const MEASURE_FILE = '/tmp/snowhush-pomiar';
 const FLAG_MAXIMIZED = 1;
 const FLAG_FULLSCREEN = 2;
 const FLAG_COVER_ONLY = 4;
@@ -202,6 +203,7 @@ export class Scout {
     }
 
     _schedule() {
+        this._movedAt ??= GLib.get_monotonic_time();
         if (this._laterId)
             return;
         this._laterId = global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
@@ -257,8 +259,11 @@ export class Scout {
         }
         if (force || windows !== this._lastWindows) {
             this._lastWindows = windows;
+            if (this._moving && this._movedAt && GLib.file_test(MEASURE_FILE, GLib.FileTest.EXISTS))
+                this._engine.send(`stamp ${this._movedAt} ${GLib.get_monotonic_time()}`);
             this._engine.send(windows);
         }
+        this._movedAt = null;
     }
 
     _sendCursor(x, y) {

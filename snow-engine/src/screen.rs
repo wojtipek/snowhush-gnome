@@ -176,13 +176,19 @@ impl Screen {
         }
     }
 
-    pub fn check_frame_callback(&mut self) {
+    pub fn check_frame_callback(&mut self) -> bool {
         if self.waiting_since.is_some() && !self.window.frame_pending() {
             self.waiting_since = None;
             if let Some(planned) = self.postponed_from.take() {
                 self.next_due = planned;
             }
+            return true;
         }
+        false
+    }
+
+    pub fn waiting(&self) -> bool {
+        self.waiting_since.is_some()
     }
 
     pub fn wake(&mut self, now: Instant) {

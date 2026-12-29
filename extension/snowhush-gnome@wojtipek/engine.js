@@ -35,6 +35,7 @@ export class Engine {
         this._overlays = new Map();
         this._pictures = new Map();
         this._stickers = new Map();
+        this._mirrors = new Map();
         this.onLine = null;
         this._windowSignals = new Map();
         this._behindWindows = false;
@@ -65,6 +66,7 @@ export class Engine {
         Main.layoutManager.disconnectObject(this);
         for (const window of [...this._windowSignals.keys()])
             this._forgetWindow(window);
+        this._dropMirrors();
     }
 
     get running() {
@@ -147,6 +149,7 @@ export class Engine {
             this._overlays.clear();
             this._pictures.clear();
             this._dropStickers();
+            this._dropMirrors();
             if (!this._stopping)
                 this._scheduleRestart();
         });
@@ -307,6 +310,7 @@ export class Engine {
         this._windowSignals.delete(window);
         this._overlays.delete(window);
         this._pictures.delete(window);
+        this._dropMirror(window);
         this._dropSticker(window);
         this._corrections?.delete(window);
     }
@@ -329,6 +333,7 @@ export class Engine {
             try {
                 window.lower();
             } catch {}
+            this._mirrorPicture(window);
             return;
         }
         const match = TITLE_PATTERN.exec(window.get_title() ?? '');
@@ -358,6 +363,54 @@ export class Engine {
         } catch (error) {
             log(`nie można ustawić typu okna nakładki: ${error.message}`);
         }
+    }
+
+    _mirrorPicture(window) {
+        const group = Main.layoutManager._backgroundGroup;
+        if (!group || this._mirrors.has(window) || !this._pictures.has(window))
+            return;
+        const actor = window.get_compositor_private();
+        if (!actor) {
+            GLib.idle_add(GLib.PRIORITY_HIGH, () => {
+                this._mirrorPicture(window);
+                return GLib.SOURCE_REMOVE;
+            });
+            return;
+        }
+        actor.opacity = 0;
+        const clone = new Clutter.Clone({source: actor, reactive: false});
+        clone.add_constraint(new Clutter.BindConstraint({source: actor, coordinate: Clutter.BindCoordinate.POSITION}));
+        group.add_child(clone);
+        this._mirrors.set(window, clone);
+        group.connectObject('child-added', (_group, child) => {
+            if (![...this._mirrors.values()].includes(child))
+                this._raiseMirrors();
+        }, this);
+    }
+
+    _raiseMirrors() {
+        const group = Main.layoutManager._backgroundGroup;
+        for (const clone of this._mirrors.values())
+            group?.set_child_above_sibling(clone, null);
+    }
+
+    _dropMirror(window) {
+        const clone = this._mirrors.get(window);
+        if (!clone)
+            return;
+        this._mirrors.delete(window);
+        try {
+            clone.destroy();
+        } catch {}
+        const actor = window.get_compositor_private?.();
+        if (actor)
+            actor.opacity = 255;
+    }
+
+    _dropMirrors() {
+        for (const window of [...this._mirrors.keys()])
+            this._dropMirror(window);
+        Main.layoutManager._backgroundGroup?.disconnectObject(this);
     }
 
     _attachSticker(window) {

@@ -342,7 +342,7 @@ impl Screen {
         self.waiting_since = Some(now);
         let committed = Instant::now();
         self.render_time = committed.duration_since(now);
-        self.committed_at = Some(committed);
+        self.committed_at.get_or_insert(committed);
         self.damaged = self.damage.last_fraction;
         Ok(true)
     }

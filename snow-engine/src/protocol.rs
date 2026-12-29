@@ -15,6 +15,8 @@ pub enum Command {
     Melt(bool),
     SnowOnWindows(bool),
     Stamp(i64, i64),
+    Drag(Option<u64>),
+    StickerOn(u64),
     OverWindows(bool),
     CalmFps(u32),
     Sharp(bool),
@@ -62,6 +64,14 @@ pub fn parse(line: &str) -> Result<Command, String> {
             let list = rest.iter().skip(1).map(|entry| parse_window(entry).ok_or_else(bad)).collect::<Result<_, _>>()?;
             Ok(Command::Windows { moving, list })
         }
+        "drag" => match rest.first().and_then(|v| v.parse::<u64>().ok()) {
+            Some(id) => Ok(Command::Drag((id != 0).then_some(id))),
+            None => Err(bad()),
+        },
+        "sticker" => match rest.first().and_then(|v| v.parse::<u64>().ok()) {
+            Some(id) => Ok(Command::StickerOn(id)),
+            None => Err(bad()),
+        },
         "stamp" => match (rest.first().and_then(|v| v.parse().ok()), rest.get(1).and_then(|v| v.parse().ok())) {
             (Some(moved), Some(sent)) => Ok(Command::Stamp(moved, sent)),
             _ => Err(bad()),
@@ -211,6 +221,9 @@ mod tests {
 
     #[test]
     fn parses_every_command() {
+        assert_eq!(parse("drag 42").unwrap(), Command::Drag(Some(42)));
+        assert_eq!(parse("drag 0").unwrap(), Command::Drag(None));
+        assert_eq!(parse("sticker 42").unwrap(), Command::StickerOn(42));
         assert_eq!(parse("set wind 50 270 0").unwrap(), Command::Wind(50, 270, false));
         assert_eq!(parse("set wind 0 90 1").unwrap(), Command::Wind(0, 90, true));
         assert!(parse("set wind 50 270").is_err());

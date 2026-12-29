@@ -5,7 +5,7 @@ use std::mem::size_of;
 use snowhush_core::grain;
 use snowhush_core::geometry::V2;
 use snowhush_core::halloween::{self, PUMPKIN_ASPECT, PUMPKIN_CANDLE, SIGN_CAPTIONS};
-use snowhush_core::simulation::{BOUGH_SEGMENTS, COLUMN_WIDTH, PumpkinSprite, SnowSimulation, Sprite, TREE_HEIGHT, TreePiece, spark_pieces};
+use snowhush_core::simulation::{BOUGH_SEGMENTS, COLUMN_WIDTH, PileLayer, PumpkinSprite, SnowSimulation, Sprite, TREE_HEIGHT, TreePiece, spark_pieces};
 
 use crate::damage::PileShape;
 use crate::gl::{self, Gl, GLint, GLuint};
@@ -128,6 +128,31 @@ pub struct Frame {
     pub extras: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Scene {
+    Whole { without: Option<[f32; 3]> },
+    Only { edge: [f32; 3], area: [f32; 4] },
+}
+
+impl Scene {
+    fn shows(&self, pile: &PileLayer) -> bool {
+        let on = |[left, right, top]: [f32; 3]| {
+            (pile.origin.y - top).abs() < 6.0 && pile.origin.x < right && pile.origin.x + pile.count as f32 * COLUMN_WIDTH > left
+        };
+        match *self {
+            Scene::Whole { without } => !without.is_some_and(on),
+            Scene::Only { edge, .. } => on(edge),
+        }
+    }
+
+    fn view(&self, size: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+        match *self {
+            Scene::Whole { .. } => ([0.0, 0.0], size),
+            Scene::Only { area, .. } => ([area[0], area[1]], [area[2], area[3]]),
+        }
+    }
+}
+
 pub struct Renderer {
     pub gl: Gl,
     snow_texture: u32,
@@ -193,6 +218,8 @@ impl Renderer {
                     "occluderCount",
                     "origin",
                     "pileBottom",
+                    "viewOrigin",
+                    "viewExtent",
                     "heightOffset",
                     "light",
                     "shadowTint",
@@ -328,13 +355,15 @@ impl Renderer {
         time: f32,
         masks: &[[f32; 4]],
         opacity: f32,
+        scene: Scene,
     ) -> Result<Frame, String> {
         let masks = &masks[..masks.len().min(MAX_MASKS)];
-        let sprite_count = simulation.sprite_count();
+        let only = matches!(scene, Scene::Only { .. });
+        let sprite_count = if only { 0 } else { simulation.sprite_count() };
         if self.sprites.len() < sprite_count {
             self.sprites.resize(sprite_count.max(1024) * 3 / 2, Sprite::default());
         }
-        let sprites = simulation.write_sprites(&mut self.sprites);
+        let sprites = if only { 0 } else { simulation.write_sprites(&mut self.sprites) };
         let columns = simulation.column_count().max(256);
         if self.heights.len() < columns {
             self.heights.resize(columns, 0.0);
@@ -350,23 +379,24 @@ impl Renderer {
                 heights: self.heights[pile.offset..pile.offset + 2 * pile.count].to_vec(),
             })
             .collect();
-        let signs = simulation.signs();
+        let piles: Vec<PileLayer> = piles.into_iter().filter(|pile| scene.shows(pile)).collect();
+        let signs = if only { Vec::new() } else { simulation.signs() };
         for sign in &signs {
             self.load_sign(sign.caption);
         }
-        let pumpkins = simulation.pumpkins();
+        let pumpkins = if only { Vec::new() } else { simulation.pumpkins() };
         if !pumpkins.is_empty() {
             self.load_pumpkin();
         }
         let ghosts = self.sprites[..sprites].iter().any(|sprite| sprite.ghost[0] > 0.0);
-        let tree = simulation.tree().filter(|tree| tree.base.y > -TREE_HEIGHT - 30.0);
+        let tree = simulation.tree().filter(|tree| !only && tree.base.y > -TREE_HEIGHT - 30.0);
         if tree.is_some() {
             self.load_needles();
         }
         let lights = simulation.tree_lights();
         let garland: Vec<f32> = lights.iter().flat_map(|(light, _)| *light).collect();
         let garland_colors: Vec<f32> = lights.iter().flat_map(|(_, color)| [color[0], color[1], color[2], 0.0]).collect();
-        let fireworks = simulation.fireworks();
+        let fireworks = simulation.fireworks().filter(|_| !only);
         let extras = ambient.night > 0.0 || ghosts || !signs.is_empty() || !pumpkins.is_empty() || tree.is_some() || fireworks.is_some();
         if sprites > 0 {
             self.bind_air(simulation);
@@ -544,6 +574,9 @@ impl Renderer {
                 (gl.Uniform1i)(p.at("heights"), 0);
                 (gl.Uniform1i)(p.at("snow"), SNOW_UNIT as i32);
                 (gl.Uniform1f)(p.at("columnWidth"), COLUMN_WIDTH);
+                let (view_origin, view_extent) = scene.view(view);
+                (gl.Uniform2f)(p.at("viewOrigin"), view_origin[0], view_origin[1]);
+                (gl.Uniform2f)(p.at("viewExtent"), view_extent[0], view_extent[1]);
                 (gl.Uniform4fv)(p.at("garland"), 3, garland.as_ptr());
                 (gl.Uniform4fv)(p.at("garlandColors"), 3, garland_colors.as_ptr());
                 for pile in &piles {

@@ -6,6 +6,7 @@ mod gl;
 mod helper;
 mod light;
 mod measure;
+mod sticker;
 mod picture;
 mod png;
 mod protocol;
@@ -291,6 +292,15 @@ impl App {
         match command {
             Command::Monitors(monitors) => self.sync_screens(monitors),
             Command::Stamp(moved, sent) => self.measure.stamp(moved, sent),
+            Command::Drag(id) => self.drag(id),
+            Command::StickerOn(id) => {
+                for screen in self.screens.iter_mut() {
+                    if let Some(sticker) = screen.sticker.as_mut().filter(|sticker| sticker.id == id) {
+                        sticker.attached = true;
+                        screen.wake(Instant::now());
+                    }
+                }
+            }
             Command::Windows { moving, list } => {
                 if moving && !self.desktop.moving {
                     self.desktop.started_moving = true;
@@ -808,6 +818,34 @@ impl App {
         }
     }
 
+    fn drag(&mut self, id: Option<u64>) {
+        for screen in self.screens.iter_mut() {
+            if let Some(sticker) = &mut screen.sticker {
+                sticker.retiring = true;
+            }
+        }
+        let Some(id) = id else { return };
+        if !self.settings.snow_on_windows {
+            return;
+        }
+        let Some(width) = self.desktop.windows.iter().find(|window| window.id == id).map(|window| window.width) else { return };
+        let Some(screen) = self.screens.iter_mut().find(|screen| screen.sticker.is_none() && screen.shows_window(id)) else { return };
+        match sticker::Sticker::new(&self.wayland, &self.egl, id, width, screen.monitor.scale) {
+            Ok(sticker) => screen.sticker = Some(sticker),
+            Err(error) => log!("naklejka zaspy: {error}"),
+        }
+    }
+
+    fn release_stickers(&mut self) {
+        for screen in self.screens.iter_mut() {
+            if std::mem::take(&mut screen.sticker_done)
+                && let Some(sticker) = screen.sticker.take()
+            {
+                sticker.release(&self.egl, &self.wayland);
+            }
+        }
+    }
+
     fn press(&mut self, surface: *mut std::ffi::c_void, x: f32, y: f32) {
         let Some(index) = self.screens.iter().position(|screen| screen.picture.as_ref().is_some_and(|picture| picture.owns(surface))) else {
             return;
@@ -891,6 +929,7 @@ impl App {
             self.desktop.predict(now);
         }
         self.tick_pictures(now);
+        self.release_stickers();
         if self.screens.len() > 1 {
             self.hand_over(now);
             if self.settings.snow_on_windows {
@@ -1016,7 +1055,7 @@ fn snapshot(path: &str, seconds: f32) -> Result<(), String> {
         lantern: V2::new(width as f32 * 0.75, 40.0),
     };
     let masks = if std::env::var_os("SNOWHUSH_BEHIND").is_some() { desktop.masks(&area, (width as f32, height as f32)) } else { Vec::new() };
-    renderer.draw(&simulation, (width, height), 1.0, ambient, 3.0, &masks, 1.0)?;
+    renderer.draw(&simulation, (width, height), 1.0, ambient, 3.0, &masks, 1.0, render::Scene::Whole { without: None })?;
     let mut pixels = vec![0u8; (width * height * 4) as usize];
     unsafe {
         (renderer.gl.PixelStorei)(gl::PACK_ALIGNMENT, 1);

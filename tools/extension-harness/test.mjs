@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {Emitter} from './mocks/common.mjs';
-import {FakeWindow} from './mocks/gi-Meta.mjs';
+import Meta, {FakeWindow} from './mocks/gi-Meta.mjs';
 import * as Main from './mocks/shell-main.mjs';
 
 const EXT = '../../extension/snowhush-gnome@wojtipek';
@@ -128,8 +128,9 @@ assert.equal(windowsLine, 'windows 0 6:50,60,120,200,4 2:300,100,400,300,8 1:100
     'okna od najbliższego, bez zminimalizowanych, pulpitu i okien z innego obszaru');
 assert.ok(lines.includes('cursor 100 200'));
 
-display.emit('grab-op-begin');
+display.emit('grab-op-begin', front, Meta.GrabOp.MOVING);
 lines = sent();
+assert.equal(lines[0], 'drag 2', `przeciągane okno najpierw: ${lines}`);
 globalThis.pollable = true;
 globalThis.existingFiles = new Set(['/tmp/snowhush-pomiar']);
 const pending = pendingWrites.length;
@@ -153,7 +154,12 @@ lines = sent();
 assert.equal(lines.filter(l => l.startsWith('windows')).length, 1);
 assert.ok(lines[0].includes('2:340,120,400,300,8'));
 display.emit('grab-op-end');
-assert.ok(sent().some(l => l.startsWith('windows 0 ')), 'koniec przeciągania');
+lines = sent();
+assert.ok(lines.includes('drag 0') && lines.some(l => l.startsWith('windows 0 ')), 'koniec przeciągania');
+display.emit('grab-op-begin', front, Meta.GrabOp.RESIZING_SE);
+assert.ok(!sent().some(l => l.startsWith('drag 2')), 'zmiana rozmiaru bez naklejki');
+display.emit('grab-op-end');
+sent();
 
 pointerAt(500.4, 600.6);
 assert.deepEqual(sent(), ['cursor 500 601']);
@@ -240,6 +246,25 @@ engine.setBehindWindows(true);
 assert.equal(wallpaperWindow.setType, 1);
 assert.ok(wallpaperWindow.lowered >= 2, 'po przejściu za okna tapeta znów na spód');
 engine.setBehindWindows(false);
+
+const target = new FakeWindow({id: 2, rect: {x: 300, y: 100, width: 400, height: 300}, buffer: {x: 280, y: 80, width: 440, height: 340}});
+target.actor = {children: [], add_child(child) { this.children.push(child); }};
+display.list_all_windows = () => [front, target];
+const stickerWindow = new FakeWindow({id: 97, title: 'snowhush-drift-2:-40,-240', rect: {x: 0, y: 0, width: 480, height: 264}});
+stickerWindow._owner = globalThis.lastProcess;
+stickerWindow.actor = {opacity: 255};
+display.list_all_windows = () => [target, stickerWindow];
+display.emit('window-created', stickerWindow);
+assert.equal(stickerWindow.setType, 1, 'naklejka jako DESKTOP');
+assert.equal(stickerWindow.actor.opacity, 0, 'sama naklejka niewidoczna');
+const clone = target.actor.children[0];
+assert.ok(clone && clone.source === stickerWindow.actor, 'kopia naklejki przyklejona do okna');
+assert.deepEqual([clone.x, clone.y], [20 - 40, 20 - 240], 'położenie względem ramki okna');
+assert.ok(sent().includes('sticker 2'), 'silnik wie, że naklejka siedzi');
+scout._sendWindows(true);
+assert.ok(!sent().join(' ').includes('97:'), 'naklejka nie jest traktowana jak okno');
+stickerWindow.emit('unmanaged');
+assert.ok(clone.destroyed, 'kopia znika z naklejką');
 
 Main.layoutManager.getWorkAreaForMonitor = i => ({x: 1920, y: 40, width: 2500, height: 1400});
 display.emit('workareas-changed');

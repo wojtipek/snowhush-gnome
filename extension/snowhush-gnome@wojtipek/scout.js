@@ -6,6 +6,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {groundArea} from './engine.js';
 
+const MOVES = [Meta.GrabOp?.MOVING, Meta.GrabOp?.KEYBOARD_MOVING, Meta.GrabOp?.MOVING_UNCONSTRAINED].filter(op => op !== undefined);
 const MEASURE_FILE = '/tmp/snowhush-pomiar';
 const FLAG_MAXIMIZED = 1;
 const FLAG_FULLSCREEN = 2;
@@ -65,12 +66,15 @@ export class Scout {
                 this._schedule();
             },
             'restacked', () => this._schedule(),
-            'grab-op-begin', () => {
+            'grab-op-begin', (_d, window, op) => {
                 this._moving = true;
+                if (window && MOVES.includes(op))
+                    this._engine.send(`drag ${window.get_id()}`);
                 this._sendWindows(true);
             },
             'grab-op-end', () => {
                 this._moving = false;
+                this._engine.send('drag 0');
                 this._sendWindows(true);
             },
             'in-fullscreen-changed', () => this._sendCovered(),

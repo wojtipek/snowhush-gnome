@@ -7,7 +7,8 @@ use snowhush_core::simulation::{Pace, SnowSimulation, WindowId, WindowSurface};
 use crate::damage::Damage;
 use crate::desktop::{Desktop, Monitor, Power, Settings};
 use crate::egl::{EGLSurface, Egl};
-use crate::render::{Ambient, Renderer};
+use crate::render::{Ambient, Renderer, Scene};
+use crate::sticker::Sticker;
 use crate::wl::{Wayland, WlWindow};
 
 const FADE_OUT: f32 = 0.25;
@@ -30,6 +31,8 @@ pub struct Screen {
     pub monitor: Monitor,
     pub simulation: SnowSimulation,
     pub picture: Option<crate::picture::PictureSnow>,
+    pub sticker: Option<Sticker>,
+    pub sticker_done: bool,
     pub window: WlWindow,
     surface: EGLSurface,
     pub next_due: Instant,
@@ -79,6 +82,8 @@ impl Screen {
             monitor,
             simulation,
             picture: None,
+            sticker: None,
+            sticker_done: false,
             window,
             surface,
             next_due: now,
@@ -330,7 +335,8 @@ impl Screen {
         };
         let size = self.window.buffer_size();
         let scale = self.window.buffer_scale() as f32;
-        let drawn = renderer.draw(&self.simulation, size, scale, ambient, time, &masks, self.opacity)?;
+        let hidden = self.sticker.as_ref().filter(|s| s.attached && !s.retiring).and_then(|s| self.frame_of(s.id)).map(|f| Sticker::edge(&f));
+        let drawn = renderer.draw(&self.simulation, size, scale, ambient, time, &masks, self.opacity, Scene::Whole { without: hidden })?;
         let rects = if drawn.extras || fading {
             self.damage.invalidate();
             None
@@ -344,7 +350,41 @@ impl Screen {
         self.render_time = committed.duration_since(now);
         self.committed_at.get_or_insert(committed);
         self.damaged = self.damage.last_fraction;
+        self.draw_sticker(renderer, egl, ambient, time, &masks)?;
         Ok(true)
+    }
+
+    fn frame_of(&self, id: u64) -> Option<snowhush_core::geometry::Rect> {
+        self.surfaces.iter().find(|surface| surface.id as u64 == id).map(|surface| surface.frame)
+    }
+
+    pub fn shows_window(&self, id: u64) -> bool {
+        self.frame_of(id).is_some()
+    }
+
+    fn draw_sticker(&mut self, renderer: &mut Renderer, egl: &Egl, ambient: Ambient, time: f32, masks: &[[f32; 4]]) -> Result<(), String> {
+        let Some(sticker) = &self.sticker else { return Ok(()) };
+        if sticker.retiring {
+            self.sticker_done = true;
+            return Ok(());
+        }
+        let Some(frame) = self.frame_of(sticker.id) else {
+            self.sticker_done = true;
+            return Ok(());
+        };
+        let units = (
+            self.simulation.width() / self.monitor.area.width.max(1) as f32,
+            self.simulation.height() / self.monitor.area.height.max(1) as f32,
+        );
+        if !sticker.fits((frame.width / units.0).round() as i32) {
+            self.sticker_done = true;
+            return Ok(());
+        }
+        let simulation = &self.simulation;
+        if let Some(sticker) = &mut self.sticker {
+            sticker.draw(renderer, egl, simulation, &frame, units, ambient, time, masks)?;
+        }
+        Ok(())
     }
 
     fn follow(&mut self, desktop: &Desktop, now: Instant) {

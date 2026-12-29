@@ -1,5 +1,6 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Clutter from 'gi://Clutter';
 import Meta from 'gi://Meta';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -7,6 +8,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 const PIPE_ATOMIC = 4096;
 const TITLE_PATTERN = /^snowhush-overlay-(\d+)$/;
 const PICTURE_PATTERN = /^snowhush-wallpaper-(\d+)$/;
+const STICKER_PATTERN = /^snowhush-drift-(\d+):(-?\d+),(-?\d+)$/;
 const APP_ID = 'org.snowhush.Overlay';
 const LATEST_ONLY = new Set(['monitors', 'windows', 'elsewhere', 'cursor', 'covered', 'power']);
 const MAX_RESTARTS = 5;
@@ -32,6 +34,7 @@ export class Engine {
         this._writing = false;
         this._overlays = new Map();
         this._pictures = new Map();
+        this._stickers = new Map();
         this.onLine = null;
         this._windowSignals = new Map();
         this._behindWindows = false;
@@ -143,6 +146,7 @@ export class Engine {
             this._stdin = null;
             this._overlays.clear();
             this._pictures.clear();
+            this._dropStickers();
             if (!this._stopping)
                 this._scheduleRestart();
         });
@@ -303,10 +307,19 @@ export class Engine {
         this._windowSignals.delete(window);
         this._overlays.delete(window);
         this._pictures.delete(window);
+        this._dropSticker(window);
         this._corrections?.delete(window);
     }
 
     _readIndex(window) {
+        const sticker = STICKER_PATTERN.exec(window.get_title() ?? '');
+        if (sticker) {
+            this._overlays.delete(window);
+            this._stickers.set(window, {id: sticker[1], dx: Number(sticker[2]), dy: Number(sticker[3]), clone: null});
+            this._applyType(window);
+            this._attachSticker(window);
+            return;
+        }
         const picture = PICTURE_PATTERN.exec(window.get_title() ?? '');
         if (picture) {
             this._overlays.delete(window);
@@ -327,7 +340,7 @@ export class Engine {
     }
 
     _applyType(window) {
-        const behind = this._behindWindows || this._pictures.has(window);
+        const behind = this._behindWindows || this._pictures.has(window) || this._stickers.has(window);
         const type = behind ? Meta.WindowType.DESKTOP : Meta.WindowType.DOCK;
         try {
             if (window.set_type) {
@@ -345,6 +358,49 @@ export class Engine {
         } catch (error) {
             log(`nie można ustawić typu okna nakładki: ${error.message}`);
         }
+    }
+
+    _attachSticker(window) {
+        const sticker = this._stickers.get(window);
+        const actor = window.get_compositor_private();
+        if (!sticker || sticker.clone || !actor) {
+            if (sticker && !actor)
+                GLib.idle_add(GLib.PRIORITY_HIGH, () => {
+                    this._attachSticker(window);
+                    return GLib.SOURCE_REMOVE;
+                });
+            return;
+        }
+        actor.opacity = 0;
+        const target = global.display.list_all_windows().find(other => String(other.get_id()) === sticker.id);
+        const targetActor = target?.get_compositor_private();
+        if (!targetActor)
+            return;
+        const frame = target.get_frame_rect();
+        const buffer = target.get_buffer_rect();
+        sticker.clone = new Clutter.Clone({
+            source: actor,
+            x: frame.x - buffer.x + sticker.dx,
+            y: frame.y - buffer.y + sticker.dy,
+            reactive: false,
+        });
+        targetActor.add_child(sticker.clone);
+        this.send(`sticker ${sticker.id}`);
+    }
+
+    _dropSticker(window) {
+        const sticker = this._stickers.get(window);
+        if (!sticker)
+            return;
+        this._stickers.delete(window);
+        try {
+            sticker.clone?.destroy();
+        } catch {}
+    }
+
+    _dropStickers() {
+        for (const window of [...this._stickers.keys()])
+            this._dropSticker(window);
     }
 
     describeOverlays() {

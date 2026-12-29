@@ -100,6 +100,14 @@ You need Rust (cargo), Node.js, `zip` and `glib-compile-schemas`.
 
 This builds the engine, runs all the tests (the original physics tests, the protocol and the extension logic against mocks of GNOME) and puts the packages in `dist/`.
 
+To try a change on your own computer without making a release:
+
+```bash
+./scripts/local.sh
+```
+
+This builds only the engine (in `/tmp/snowhush-build`), keeps the wallpaper helper you already have installed, and installs the result. Log out and back in to see it.
+
 ## Licence
 
 The port's own code (the GNOME extension and the engine around the physics) is MIT, see [LICENSE](LICENSE). The physics (`snow-core/src`), the shaders and the Halloween pictures come from Snowhush © Mykhailo Bezruchko and are under [PolyForm Noncommercial 1.0.0](LICENSE-SNOWHUSH): free to use, share and change, but not to sell. So the whole package can't be sold either.

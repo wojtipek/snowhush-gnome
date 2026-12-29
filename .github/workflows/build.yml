@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 jobs:
   build:
@@ -15,14 +16,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Reuse the build of this commit on main
+        id: reuse
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build.yml --branch main --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+          if [ -n "$run" ] && gh run download "$run" --repo "$GITHUB_REPOSITORY" --name snowhush-gnome --dir dist; then
+            echo "Taken from run $run"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Tools
+        if: steps.reuse.outputs.done != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libglib2.0-bin zip
           rustup update stable
           rustup default stable
 
+      - uses: Swatinem/rust-cache@v2
+        if: steps.reuse.outputs.done != 'true'
+        with:
+          workspaces: |
+            . -> target
+            helpers -> target
+
       - name: Build and test
+        if: steps.reuse.outputs.done != 'true'
         run: ./scripts/build.sh
 
       - name: Check the tag matches metadata.json
@@ -32,6 +54,7 @@ jobs:
           test "v$version" = "$GITHUB_REF_NAME" || { echo "Tag $GITHUB_REF_NAME, but metadata.json says $version"; exit 1; }
 
       - uses: actions/upload-artifact@v4
+        if: steps.reuse.outputs.done != 'true'
         with:
           name: snowhush-gnome
           path: dist/snowhush-gnome-*.zip
